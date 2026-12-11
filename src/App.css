@@ -1135,6 +1135,18 @@ select:focus-visible {
     min-height: 70px;
     padding: 15px 5%;
     flex-wrap: wrap;
+    justify-content: space-between;
+    position: relative;
+    overflow: visible;
+      .nav-account {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 1001;
+    min-width: 42px;
+  }
   }
 
   .nav-links {
@@ -2683,77 +2695,32 @@ select:focus-visible {
 /* MOBILE */
 
 @media (max-width: 760px) {
-  .admin-layout {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .admin-sidebar {
-    width: 100%;
+  .navbar {
     height: auto;
-    min-height: 0;
-    padding: 15px;
+    min-height: 70px;
+    padding: 15px 5%;
+    flex-wrap: wrap;
+    justify-content: space-between;
     position: relative;
-    border-right: 0;
-    border-bottom: 1px solid var(--admin-border);
+    overflow: visible;
   }
 
-  .admin-sidebar h2 {
-    margin: 0 0 15px;
-    font-size: 25px;
-  }
-
-  .admin-sidebar nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-  }
-
-  .admin-sidebar nav button {
-    min-height: 42px;
-    padding: 9px;
-    font-size: 10px;
-  }
-
-  .admin-main {
-    width: 100%;
-    padding: 22px 15px;
-  }
-
-  .admin-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .admin-welcome {
-    font-size: 30px;
-  }
-
-  .admin-stats-grid,
-  .admin-dashboard-cards,
-  .admin-stats,
-  .admin-plan-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .nav-account {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 1001;
+    min-width: 42px;
     gap: 10px;
   }
 
-  .admin-stat,
-  .admin-stat-card {
-    padding: 16px;
-  }
-
-  .admin-stat strong,
-  .admin-stat-card h2 {
-    font-size: 25px;
-  }
-
-  .admin-anime-form {
-    padding: 17px;
-  }
-
-  .admin-episode-row {
-    align-items: flex-start;
-    flex-direction: column;
+  .nav-links {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    gap: 20px;
   }
 }
 
@@ -4916,4 +4883,17 @@ select:focus-visible {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.nav-account > button:first-child {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  border-radius: 50%;
+  visibility: visible !important;
+  opacity: 1 !important;
 }

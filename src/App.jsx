@@ -1,10 +1,10 @@
-
 import { useState, useEffect } from 'react'
 import { supabase } from './lib/supabase'
 import { getEpisode } from './services/episodeApi'
 import {
   Search, Play, Heart, Star, X, LogIn, Crown,
-  ChevronRight, ChevronLeft, Lock, ArrowLeft
+  ChevronRight, ChevronLeft, Lock, ArrowLeft,
+  UserRound, Settings
 } from 'lucide-react'
 import './App.css'
 import { useNavigate, useLocation, Navigate } from 'react-router-dom'
@@ -36,6 +36,12 @@ function App() {
   const [adminChecked, setAdminChecked] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
 
+  // PROFILE MENU
+  const [showProfileMenu, setShowProfileMenu] = useState(false)
+  const [showProfilePanel, setShowProfilePanel] = useState(false)
+  const [profileMessage, setProfileMessage] = useState('')
+  const [profileLoading, setProfileLoading] = useState(false)
+
   const [showAuth, setShowAuth] = useState(
     location.pathname === '/login'
   )
@@ -58,9 +64,9 @@ function App() {
   const [selectedPlan, setSelectedPlan] = useState(null)
   const [paymentMessage, setPaymentMessage] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('gcash')
-const [paymentReference, setPaymentReference] = useState('')
-const [paymentReceipt, setPaymentReceipt] = useState(null)
-const [submittingPayment, setSubmittingPayment] = useState(false)
+  const [paymentReference, setPaymentReference] = useState('')
+  const [paymentReceipt, setPaymentReceipt] = useState(null)
+  const [submittingPayment, setSubmittingPayment] = useState(false)
   const [cardholder, setCardholder] = useState('')
   const [cardNumber, setCardNumber] = useState('')
   const [expiry, setExpiry] = useState('')
@@ -95,6 +101,8 @@ const [submittingPayment, setSubmittingPayment] = useState(false)
   function goToPage(path) {
     setShowAuth(false)
     setShowPayment(false)
+    setShowProfileMenu(false)
+    setShowProfilePanel(false)
     navigate(path)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -107,27 +115,57 @@ const [submittingPayment, setSubmittingPayment] = useState(false)
     goToPage(`/watch/${anime.id}/${episodeNumber}`)
   }
 
-  // ADMIN PERMISSION
-  
-async function checkAdmin(userId) {
-  
-
-  const { data, error } = await supabase
-    .from('admin_users')
-    .select('user_id')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-
-  if (error) {
-    setIsAdmin(false)
-  } else {
-    setIsAdmin(!!data)
+  // PROFILE ACTIONS
+  function openProfilePanel() {
+    setShowProfileMenu(false)
+    setProfileMessage('')
+    setShowProfilePanel(true)
   }
 
-  setAdminChecked(true)
-}
+  async function sendProfilePasswordReset() {
+    if (!user?.email) {
+      setProfileMessage('No account email was found.')
+      return
+    }
 
+    setProfileLoading(true)
+    setProfileMessage('')
+
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      user.email,
+      {
+        redirectTo: `${window.location.origin}/reset-password`
+      }
+    )
+
+    setProfileLoading(false)
+
+    if (error) {
+      setProfileMessage(error.message)
+      return
+    }
+
+    setProfileMessage(
+      'Password reset email sent! Check your inbox and spam folder.'
+    )
+  }
+
+  // ADMIN PERMISSION
+  async function checkAdmin(userId) {
+    const { data, error } = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    if (error) {
+      setIsAdmin(false)
+    } else {
+      setIsAdmin(!!data)
+    }
+
+    setAdminChecked(true)
+  }
 
   // LOAD ANIME AND GENRES
   useEffect(() => {
@@ -283,22 +321,20 @@ async function checkAdmin(userId) {
     setSubscription(data)
   }
 
+  async function fetchFavorites(userId) {
+    const { data, error } = await supabase
+      .from('favorites')
+      .select('anime_id')
+      .eq('user_id', userId)
 
-async function fetchFavorites(userId) {
-  const { data, error } = await supabase
-    .from('favorites')
-    .select('anime_id')
-    .eq('user_id', userId)
+    if (error) {
+      console.error('Favorites loading error:', error)
+      setFavorites([])
+      return
+    }
 
-  if (error) {
-    console.error('Favorites loading error:', error)
-    setFavorites([])
-    return
+    setFavorites((data ?? []).map((item) => String(item.anime_id)))
   }
-
-  setFavorites((data ?? []).map((item) => String(item.anime_id)))
-}
-
 
   // AUTHENTICATION
   useEffect(() => {
@@ -353,7 +389,9 @@ async function fetchFavorites(userId) {
           setIsAdmin(false)
           setAdminChecked(true)
           setSubscription(null)
-           setFavorites([])
+          setFavorites([])
+          setShowProfileMenu(false)
+          setShowProfilePanel(false)
         }
       }
     )
@@ -364,18 +402,17 @@ async function fetchFavorites(userId) {
     }
   }, [])
 
-  
   // SHOW LOGIN OR PASSWORD RESET PAGE
-useEffect(() => {
-  if (location.pathname === '/reset-password') {
-    setIsResettingPassword(true)
-    setShowAuth(false)
-  }
+  useEffect(() => {
+    if (location.pathname === '/reset-password') {
+      setIsResettingPassword(true)
+      setShowAuth(false)
+    }
 
-  if (location.pathname === '/login' && !user) {
-    setShowAuth(true)
-  }
-}, [location.pathname, user])
+    if (location.pathname === '/login' && !user) {
+      setShowAuth(true)
+    }
+  }, [location.pathname, user])
 
   // FILTER ANIME
   const filteredAnime = animeList.filter((anime) => {
@@ -407,7 +444,6 @@ useEffect(() => {
     .filter((anime) => anime.featured)
     .slice(0, 5)
 
-  
   // FAVORITES
   async function toggleFavorite(id) {
     if (!user) {
@@ -436,7 +472,6 @@ useEffect(() => {
       )
 
       setFavoriteMessage('Removed from Favorites')
-
     } else {
       const { error } = await supabase
         .from('favorites')
@@ -459,7 +494,6 @@ useEffect(() => {
   const favoriteAnime = animeList.filter((anime) =>
     favorites.includes(String(anime.id))
   )
-
 
   // EPISODE DATA
   const displayedEpisodes =
@@ -557,8 +591,8 @@ useEffect(() => {
     const { error } = await supabase.auth.resetPasswordForEmail(
       email.trim(),
       {
-  redirectTo: `${window.location.origin}/reset-password`
-}
+        redirectTo: `${window.location.origin}/reset-password`
+      }
     )
 
     setSendingReset(false)
@@ -611,7 +645,6 @@ useEffect(() => {
     setPassword('')
   }
 
-  
   // AUTHENTICATION ACTIONS
   async function handleAuth() {
     setAuthError('')
@@ -651,7 +684,6 @@ useEffect(() => {
         return
       }
 
-      // Check whether this account is an administrator
       const { data: adminData, error: adminError } = await supabase
         .from('admin_users')
         .select('user_id')
@@ -675,8 +707,10 @@ useEffect(() => {
     }
   }
 
-
   async function handleLogout() {
+    setShowProfileMenu(false)
+    setShowProfilePanel(false)
+
     const { error } = await supabase.auth.signOut()
 
     if (error) {
@@ -691,6 +725,7 @@ useEffect(() => {
     setIsRegistering(false)
     setAuthError('')
     setAuthMessage('')
+    setShowProfileMenu(false)
     setShowAuth(true)
   }
 
@@ -717,7 +752,6 @@ useEffect(() => {
   }
 
   // DEMO PAYMENT
-  
   async function handleDemoPayment() {
     if (!user || !selectedPlan) return
 
@@ -808,7 +842,6 @@ useEffect(() => {
     setShowPayment(false)
   }
 
-
   // LOADING
   if (authLoading) {
     return <div className="page-loading">LOXADA ANIME</div>
@@ -877,25 +910,23 @@ useEffect(() => {
     return <Navigate to={isAdmin ? '/admin' : '/'} replace />
   }
 
+  if (location.pathname === '/admin') {
+    if (authLoading || !adminChecked) {
+      return <div className="page-loading">Checking administrator access...</div>
+    }
 
-if (location.pathname === '/admin') {
-  if (authLoading || !adminChecked) {
-    return <div className="page-loading">Checking administrator access...</div>
+    if (!user || !isAdmin) {
+      return (
+        <div className="admin-access-denied">
+          <h2>Access Denied</h2>
+          <p>Administrator access is required.</p>
+          <button onClick={() => navigate('/')}>Back to Website</button>
+        </div>
+      )
+    }
+
+    return <Admin onBack={() => navigate('/')} onLogout={handleLogout} />
   }
-
-  if (!user || !isAdmin) {
-    return (
-      <div className="admin-access-denied">
-        <h2>Access Denied</h2>
-        <p>Administrator access is required.</p>
-        <button onClick={() => navigate('/')}>Back to Website</button>
-      </div>
-    )
-  }
-
-  return <Admin onBack={() => navigate('/')} onLogout={handleLogout} />
-}
-
 
   // REUSABLE ANIME CARD
   function AnimeCard({ anime }) {
@@ -933,7 +964,7 @@ if (location.pathname === '/admin') {
             <Heart
               size={18}
               fill={
-                favorites.includes(anime.id)
+                favorites.includes(String(anime.id))
                   ? 'currentColor'
                   : 'none'
               }
@@ -962,18 +993,18 @@ if (location.pathname === '/admin') {
   return (
     <div className="website" id="top">
       {favoriteMessage && (
-  <div className="favorite-toast">
-    <Heart size={16} />
-    {favoriteMessage}
-    <button
-      type="button"
-      onClick={() => setFavoriteMessage('')}
-      aria-label="Dismiss notification"
-    >
-      <X size={15} />
-    </button>
-  </div>
-)}
+        <div className="favorite-toast">
+          <Heart size={16} />
+          {favoriteMessage}
+          <button
+            type="button"
+            onClick={() => setFavoriteMessage('')}
+            aria-label="Dismiss notification"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {/* NAVIGATION */}
       <nav className="navbar">
@@ -1027,17 +1058,131 @@ if (location.pathname === '/admin') {
 
         <div className="nav-account">
           {user ? (
-            <>
-              <span className="user-email">
-                {user.email}
-              </span>
+            <div style={{ position: 'relative' }}>
               <button
-                className="nav-button"
-                onClick={handleLogout}
+                type="button"
+                aria-label="Open profile menu"
+                aria-expanded={showProfileMenu}
+                title="My Profile"
+                onClick={() => setShowProfileMenu((previous) => !previous)}
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '50%',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#202630',
+                  border: '1px solid #586273',
+                  color: '#ffffff',
+                  cursor: 'pointer'
+                }}
               >
-                Logout
+                <UserRound size={22} />
               </button>
-            </>
+
+              {showProfileMenu && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 12px)',
+                    right: 0,
+                    width: '235px',
+                    padding: '10px',
+                    borderRadius: '12px',
+                    border: '1px solid #343b48',
+                    background: '#171b23',
+                    boxShadow: '0 12px 35px rgba(0,0,0,0.45)',
+                    zIndex: 1000
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '10px 10px 13px',
+                      borderBottom: '1px solid #343b48',
+                      marginBottom: '7px'
+                    }}
+                  >
+                    <strong
+                      style={{
+                        display: 'block',
+                        color: '#ffffff',
+                        fontSize: '13px',
+                        marginBottom: '5px'
+                      }}
+                    >
+                      My Account
+                    </strong>
+                    <span
+                      style={{
+                        display: 'block',
+                        color: '#a6afbd',
+                        fontSize: '11px',
+                        overflowWrap: 'anywhere'
+                      }}
+                    >
+                      {user.email}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openProfilePanel}
+                    style={profileMenuButtonStyle}
+                  >
+                    <UserRound size={16} />
+                    My Profile
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => goToPage('/favorites')}
+                    style={profileMenuButtonStyle}
+                  >
+                    <Heart size={16} />
+                    My Favorites
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => goToPage('/subscription')}
+                    style={profileMenuButtonStyle}
+                  >
+                    <Crown size={16} />
+                    My Subscription
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openProfilePanel}
+                    style={profileMenuButtonStyle}
+                  >
+                    <Settings size={16} />
+                    Settings
+                  </button>
+
+                  <div
+                    style={{
+                      borderTop: '1px solid #343b48',
+                      marginTop: '7px',
+                      paddingTop: '7px'
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      style={{
+                        ...profileMenuButtonStyle,
+                        color: '#ff8585'
+                      }}
+                    >
+                      <LogIn size={16} />
+                      Logout
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <button className="nav-button" onClick={openLogin}>
               <LogIn size={16} />
@@ -1046,6 +1191,168 @@ if (location.pathname === '/admin') {
           )}
         </div>
       </nav>
+
+      {/* PROFILE WINDOW */}
+      {showProfilePanel && user && (
+        <div
+          className="auth-overlay"
+          onClick={() => setShowProfilePanel(false)}
+          style={{ zIndex: 1200 }}
+        >
+          <div
+            className="auth-box"
+            onClick={(event) => event.stopPropagation()}
+            style={{ position: 'relative' }}
+          >
+            <button
+              type="button"
+              className="auth-close"
+              onClick={() => setShowProfilePanel(false)}
+              aria-label="Close profile"
+            >
+              <X size={20} />
+            </button>
+
+            <p className="eyebrow">LOXADA ANIME ACCOUNT</p>
+
+            <div
+              style={{
+                width: '76px',
+                height: '76px',
+                margin: '15px auto',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: '#252d3a',
+                border: '2px solid #66758b',
+                color: '#ffffff'
+              }}
+            >
+              <UserRound size={38} />
+            </div>
+
+            <h2>My Profile</h2>
+
+            <p
+              style={{
+                overflowWrap: 'anywhere',
+                fontSize: '13px'
+              }}
+            >
+              {user.email}
+            </p>
+
+            <div
+              style={{
+                background: '#202630',
+                border: '1px solid #343d4b',
+                borderRadius: '10px',
+                padding: '14px',
+                margin: '20px 0',
+                textAlign: 'left'
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  marginBottom: '12px'
+                }}
+              >
+                <span style={{ color: '#aeb7c5' }}>Subscription</span>
+                <strong style={{ color: '#ffffff' }}>
+                  {currentPlan.toUpperCase()}
+                </strong>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: '10px'
+                }}
+              >
+                <span style={{ color: '#aeb7c5' }}>Saved Anime</span>
+                <strong style={{ color: '#ffffff' }}>
+                  {favoriteAnime.length}
+                </strong>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="secondary-button"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                marginBottom: '10px'
+              }}
+              onClick={() => goToPage('/favorites')}
+            >
+              <Heart size={16} />
+              View My Favorites
+            </button>
+
+            <button
+              type="button"
+              className="secondary-button"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                marginBottom: '15px'
+              }}
+              onClick={() => goToPage('/subscription')}
+            >
+              <Crown size={16} />
+              Manage Subscription
+            </button>
+
+            <div
+              style={{
+                borderTop: '1px solid #343b48',
+                paddingTop: '15px'
+              }}
+            >
+              <p
+                style={{
+                  textAlign: 'left',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  marginBottom: '10px'
+                }}
+              >
+                ACCOUNT SETTINGS
+              </p>
+
+              <button
+                type="button"
+                className="auth-submit"
+                onClick={sendProfilePasswordReset}
+                disabled={profileLoading}
+              >
+                {profileLoading
+                  ? 'Sending Email...'
+                  : 'Change Password'}
+              </button>
+
+              {profileMessage && (
+                <p
+                  className={
+                    profileMessage.includes('sent!')
+                      ? 'auth-message'
+                      : 'auth-error'
+                  }
+                  style={{ marginTop: '12px' }}
+                >
+                  {profileMessage}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* HOME PAGE */}
       {currentPage === '/' && (
@@ -1308,12 +1615,12 @@ if (location.pathname === '/admin') {
                       <Heart
                         size={17}
                         fill={
-                          favorites.includes(activeAnime.id)
+                          favorites.includes(String(activeAnime.id))
                             ? 'currentColor'
                             : 'none'
                         }
                       />
-                      {favorites.includes(activeAnime.id)
+                      {favorites.includes(String(activeAnime.id))
                         ? 'Remove Favorite'
                         : 'Add to Favorites'}
                     </button>
@@ -1529,27 +1836,172 @@ if (location.pathname === '/admin') {
                               isActive ? 'watch-episode-active' : ''
                             } ${isLocked ? 'watch-episode-locked' : ''}`}
                             onClick={() => selectEpisode(episodeNumber)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '10px',
+                              width: '100%',
+                              minWidth: 0,
+                              padding: '10px',
+                              marginBottom: '9px',
+                              boxSizing: 'border-box',
+                              textAlign: 'left',
+                              borderRadius: '8px',
+                              border: isActive
+                                ? '1px solid #8793a5'
+                                : '1px solid #30343c',
+                              background: isActive
+                                ? '#202630'
+                                : '#111419',
+                              boxShadow: isActive
+                                ? '0 0 0 1px rgba(135,147,165,0.12)'
+                                : 'none',
+                              transition: 'background 0.2s ease, border-color 0.2s ease'
+                            }}
                           >
-                            <span className="watch-episode-number">
+                            <span
+                              className="watch-episode-thumbnail"
+                              style={{
+                                display: 'block',
+                                width: 'clamp(72px, 25vw, 130px)',
+                                aspectRatio: '13 / 7.5',
+                                flex: '0 0 clamp(72px, 25vw, 130px)',
+                                overflow: 'hidden',
+                                borderRadius: '5px',
+                                background: '#252932',
+                                position: 'relative'
+                              }}
+                            >
+                              {episode.still ? (
+                                <img
+                                  src={episode.still}
+                                  alt={`Episode ${episodeNumber}`}
+                                  loading="lazy"
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block'
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#9299a6',
+                                    fontSize: '11px',
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  NO IMAGE
+                                </span>
+                              )}
+
+                              {isActive && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    inset: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: 'rgba(5, 8, 13, 0.48)',
+                                    color: '#fff'
+                                  }}
+                                >
+                                  <Play size={22} fill="currentColor" />
+                                </span>
+                              )}
+                            </span>
+
+                            <span
+                              className="watch-episode-number"
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flex: '0 0 28px',
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '5px',
+                                background: isActive ? '#dce2eb' : '#252a33',
+                                color: isActive ? '#101318' : '#d3d8e1',
+                                fontSize: '10px',
+                                fontWeight: 800
+                              }}
+                            >
                               {isLocked ? (
-                                <Lock size={16} />
-                              ) : isActive ? (
-                                <Play size={16} fill="currentColor" />
+                                <Lock size={14} />
                               ) : (
                                 String(episodeNumber).padStart(2, '0')
                               )}
                             </span>
 
-                            <span className="watch-episode-text">
-                              <strong>Episode {episodeNumber}</strong>
-                              <span>
+                            <span
+                              className="watch-episode-text"
+                              style={{
+                                display: 'flex',
+                                flex: '1 1 auto',
+                                flexDirection: 'column',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                minWidth: 0,
+                                overflow: 'hidden'
+                              }}
+                            >
+                              <strong
+                                style={{
+                                  display: 'block',
+                                  color: isActive ? '#fff' : '#e5e7eb',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  lineHeight: 1.3
+                                }}
+                              >
+                                Episode {episodeNumber}
+                                {isActive ? ' · PLAYING' : ''}
+                              </strong>
+
+                              <span
+                                style={{
+                                  display: '-webkit-box',
+                                  overflow: 'hidden',
+                                  color: '#aeb5c1',
+                                  fontSize: '11px',
+                                  lineHeight: 1.4,
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflowWrap: 'anywhere'
+                                }}
+                              >
                                 {episode.title || `Episode ${episodeNumber}`}
                               </span>
                             </span>
 
                             {isLocked && (
-                              <span className="episode-lock-label">
-                                Locked
+                              <span
+                                className="episode-lock-label"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flex: '0 0 auto',
+                                  padding: '5px 7px',
+                                  border: '1px solid #5a4b3b',
+                                  borderRadius: '4px',
+                                  background: '#292117',
+                                  color: '#e2bd8b',
+                                  fontSize: '9px',
+                                  fontWeight: 800,
+                                  letterSpacing: '0.4px',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                LOCKED
                               </span>
                             )}
                           </button>
@@ -1785,8 +2237,6 @@ if (location.pathname === '/admin') {
         </div>
       )}
 
-      
-  
       {/* PAYMENT CHECKOUT */}
       {showPayment && selectedPlan && (
         <div className="payment-overlay">
@@ -1968,8 +2418,6 @@ if (location.pathname === '/admin') {
         </div>
       )}
 
-
-
       {/* FOOTER */}
       <footer className="footer">
         <button
@@ -1984,6 +2432,22 @@ if (location.pathname === '/admin') {
       </footer>
     </div>
   )
+}
+
+// PROFILE DROPDOWN BUTTON STYLE
+const profileMenuButtonStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '10px',
+  width: '100%',
+  padding: '11px 10px',
+  border: 'none',
+  borderRadius: '7px',
+  background: 'transparent',
+  color: '#e5e7eb',
+  fontSize: '13px',
+  textAlign: 'left',
+  cursor: 'pointer'
 }
 
 export default App
