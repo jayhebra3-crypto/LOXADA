@@ -1,0 +1,1989 @@
+
+import { useState, useEffect } from 'react'
+import { supabase } from './lib/supabase'
+import { getEpisode } from './services/episodeApi'
+import {
+  Search, Play, Heart, Star, X, LogIn, Crown,
+  ChevronRight, ChevronLeft, Lock, ArrowLeft
+} from 'lucide-react'
+import './App.css'
+import { useNavigate, useLocation, Navigate } from 'react-router-dom'
+import Admin from './Admin'
+
+function App() {
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  const [search, setSearch] = useState('')
+  const [genre, setGenre] = useState('All')
+  const [favorites, setFavorites] = useState([])
+  const [favoriteMessage, setFavoriteMessage] = useState('')
+  const [animeList, setAnimeList] = useState([])
+  const [genres, setGenres] = useState(['All'])
+  const [animeGenres, setAnimeGenres] = useState([])
+  const [genreRecords, setGenreRecords] = useState([])
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [episodes, setEpisodes] = useState([])
+  const [apiEpisodes, setApiEpisodes] = useState([])
+  const [apiLoading, setApiLoading] = useState(false)
+  const [apiError, setApiError] = useState('')
+
+  const [user, setUser] = useState(null)
+  const [subscription, setSubscription] = useState(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminChecked, setAdminChecked] = useState(false)
+  const [authLoading, setAuthLoading] = useState(true)
+
+  const [showAuth, setShowAuth] = useState(
+    location.pathname === '/login'
+  )
+  const [isRegistering, setIsRegistering] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authMessage, setAuthMessage] = useState('')
+
+  // PASSWORD RESET
+  const [isResettingPassword, setIsResettingPassword] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [resetMessage, setResetMessage] = useState('')
+  const [resetError, setResetError] = useState('')
+  const [sendingReset, setSendingReset] = useState(false)
+  const [savingPassword, setSavingPassword] = useState(false)
+
+  const [showPayment, setShowPayment] = useState(false)
+  const [selectedPlan, setSelectedPlan] = useState(null)
+  const [paymentMessage, setPaymentMessage] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('gcash')
+const [paymentReference, setPaymentReference] = useState('')
+const [paymentReceipt, setPaymentReceipt] = useState(null)
+const [submittingPayment, setSubmittingPayment] = useState(false)
+  const [cardholder, setCardholder] = useState('')
+  const [cardNumber, setCardNumber] = useState('')
+  const [expiry, setExpiry] = useState('')
+  const [cvv, setCvv] = useState('')
+
+  // ROUTE INFORMATION
+  const currentPage = location.pathname
+  const pathParts = currentPage.split('/').filter(Boolean)
+
+  const isAnimeDetailPage =
+    pathParts[0] === 'anime' && pathParts.length === 2
+
+  const isWatchPage =
+    pathParts[0] === 'watch' && pathParts.length === 3
+
+  const routeAnimeId = isAnimeDetailPage
+    ? pathParts[1]
+    : isWatchPage
+      ? pathParts[1]
+      : null
+
+  const routeEpisodeNumber = isWatchPage
+    ? Math.max(1, Number(pathParts[2]) || 1)
+    : 1
+
+  const activeAnime = routeAnimeId
+    ? animeList.find(
+        (anime) => String(anime.id) === String(routeAnimeId)
+      )
+    : null
+
+  function goToPage(path) {
+    setShowAuth(false)
+    setShowPayment(false)
+    navigate(path)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function openAnimeDetails(anime) {
+    goToPage(`/anime/${anime.id}`)
+  }
+
+  function openWatchPage(anime, episodeNumber = 1) {
+    goToPage(`/watch/${anime.id}/${episodeNumber}`)
+  }
+
+  // ADMIN PERMISSION
+  
+async function checkAdmin(userId) {
+  
+
+  const { data, error } = await supabase
+    .from('admin_users')
+    .select('user_id')
+    .eq('user_id', userId)
+    .maybeSingle()
+
+
+  if (error) {
+    setIsAdmin(false)
+  } else {
+    setIsAdmin(!!data)
+  }
+
+  setAdminChecked(true)
+}
+
+
+  // LOAD ANIME AND GENRES
+  useEffect(() => {
+    async function fetchAnime() {
+      setLoading(true)
+      setError('')
+
+      const { data, error } = await supabase
+        .from('anime')
+        .select('*')
+        .order('title', { ascending: true })
+
+      if (error) {
+        setError(error.message)
+        setAnimeList([])
+        setLoading(false)
+        return
+      }
+
+      setAnimeList(data ?? [])
+      setLoading(false)
+
+      const { data: genreData, error: genreError } = await supabase
+        .from('genres')
+        .select('*')
+        .order('name')
+
+      if (genreError) {
+        console.error('Genre error:', genreError)
+        return
+      }
+
+      setGenres([
+        'All',
+        ...(genreData ?? []).map((item) => item.name)
+      ])
+      setGenreRecords(genreData ?? [])
+
+      const { data: linkData, error: linkError } = await supabase
+        .from('anime_genres')
+        .select('*')
+
+      if (linkError) {
+        console.error('Anime genre error:', linkError)
+        return
+      }
+
+      setAnimeGenres(linkData ?? [])
+    }
+
+    fetchAnime()
+  }, [])
+
+  // LOAD EPISODES FOR THE ANIME ON THE DETAILS OR WATCH PAGE
+  useEffect(() => {
+    let mounted = true
+
+    async function loadEpisodes() {
+      if (!activeAnime) {
+        setEpisodes([])
+        setApiEpisodes([])
+        setApiError('')
+        setApiLoading(false)
+        return
+      }
+
+      setEpisodes([])
+      setApiEpisodes([])
+      setApiError('')
+
+      const { data, error } = await supabase
+        .from('episodes')
+        .select('*')
+        .eq('anime_id', activeAnime.id)
+        .order('episode_number', { ascending: true })
+
+      if (!mounted) return
+
+      if (error) {
+        console.error('Episode error:', error)
+        setEpisodes([])
+      } else {
+        setEpisodes(data || [])
+      }
+
+      if (!activeAnime.api_id) {
+        setApiLoading(false)
+        return
+      }
+
+      setApiLoading(true)
+
+      try {
+        const result = await getEpisode(activeAnime.api_id)
+
+        if (!mounted) return
+
+        setApiEpisodes(result.data?.episodes || [])
+      } catch (error) {
+        if (!mounted) return
+
+        console.error('Episode API error:', error)
+        setApiError(error.message)
+        setApiEpisodes([])
+      } finally {
+        if (mounted) setApiLoading(false)
+      }
+    }
+
+    loadEpisodes()
+
+    return () => {
+      mounted = false
+    }
+  }, [activeAnime?.id, activeAnime?.api_id])
+
+  // SUBSCRIPTION
+  async function fetchSubscription(userId) {
+    const { data, error } = await supabase
+      .from('subscriptions')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    if (error) {
+      console.error('Subscription error:', error)
+      setSubscription(null)
+      return
+    }
+
+    if (!data) {
+      const { data: newSubscription, error: insertError } =
+        await supabase
+          .from('subscriptions')
+          .insert({
+            user_id: userId,
+            plan: 'free',
+            status: 'active'
+          })
+          .select()
+          .single()
+
+      if (insertError) {
+        console.error('Free subscription error:', insertError)
+        setSubscription(null)
+        return
+      }
+
+      setSubscription(newSubscription)
+      return
+    }
+
+    setSubscription(data)
+  }
+
+
+async function fetchFavorites(userId) {
+  const { data, error } = await supabase
+    .from('favorites')
+    .select('anime_id')
+    .eq('user_id', userId)
+
+  if (error) {
+    console.error('Favorites loading error:', error)
+    setFavorites([])
+    return
+  }
+
+  setFavorites((data ?? []).map((item) => String(item.anime_id)))
+}
+
+
+  // AUTHENTICATION
+  useEffect(() => {
+    let mounted = true
+
+    async function getUser() {
+      const { data } = await supabase.auth.getSession()
+      const currentUser = data.session?.user ?? null
+
+      if (!mounted) return
+
+      setUser(currentUser)
+      setAuthLoading(false)
+
+      if (currentUser) {
+        checkAdmin(currentUser.id)
+        fetchSubscription(currentUser.id)
+        fetchFavorites(currentUser.id)
+      } else {
+        setIsAdmin(false)
+        setAdminChecked(true)
+        setSubscription(null)
+        setFavorites([])
+      }
+    }
+
+    getUser()
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        const currentUser = session?.user ?? null
+
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsResettingPassword(true)
+          setShowAuth(false)
+          setResetMessage('')
+          setResetError('')
+        }
+
+        setUser(currentUser)
+        setAuthLoading(false)
+
+        if (currentUser) {
+          setAdminChecked(false)
+
+          setTimeout(() => {
+            checkAdmin(currentUser.id)
+            fetchSubscription(currentUser.id)
+            fetchFavorites(currentUser.id)
+          }, 0)
+        } else {
+          setIsAdmin(false)
+          setAdminChecked(true)
+          setSubscription(null)
+           setFavorites([])
+        }
+      }
+    )
+
+    return () => {
+      mounted = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  
+  // SHOW LOGIN OR PASSWORD RESET PAGE
+useEffect(() => {
+  if (location.pathname === '/reset-password') {
+    setIsResettingPassword(true)
+    setShowAuth(false)
+  }
+
+  if (location.pathname === '/login' && !user) {
+    setShowAuth(true)
+  }
+}, [location.pathname, user])
+
+  // FILTER ANIME
+  const filteredAnime = animeList.filter((anime) => {
+    const matchesSearch = anime.title
+      ?.toLowerCase()
+      .includes(search.toLowerCase())
+
+    const selectedGenre = genreRecords.find(
+      (item) => item.name === genre
+    )
+
+    const matchesGenre =
+      genre === 'All' ||
+      animeGenres.some(
+        (item) =>
+          item.anime_id === anime.id &&
+          item.genre_id === selectedGenre?.id
+      )
+
+    return matchesSearch && matchesGenre
+  })
+
+  // FEATURED AND TRENDING ANIME
+  const featuredAnime = animeList.find(
+    (anime) => anime.title?.toLowerCase().includes('one piece')
+  )
+
+  const trendingAnime = animeList
+    .filter((anime) => anime.featured)
+    .slice(0, 5)
+
+  
+  // FAVORITES
+  async function toggleFavorite(id) {
+    if (!user) {
+      openLogin()
+      return
+    }
+
+    const animeId = String(id)
+    const isFavorite = favorites.includes(animeId)
+
+    if (isFavorite) {
+      const { error } = await supabase
+        .from('favorites')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('anime_id', animeId)
+
+      if (error) {
+        console.error('Remove favorite error:', error)
+        alert('Could not remove favorite. Please try again.')
+        return
+      }
+
+      setFavorites((previous) =>
+        previous.filter((item) => item !== animeId)
+      )
+
+      setFavoriteMessage('Removed from Favorites')
+
+    } else {
+      const { error } = await supabase
+        .from('favorites')
+        .insert({
+          user_id: user.id,
+          anime_id: animeId
+        })
+
+      if (error) {
+        console.error('Add favorite error:', error)
+        alert('Could not save favorite. Please try again.')
+        return
+      }
+
+      setFavorites((previous) => [...previous, animeId])
+      setFavoriteMessage('Added to Favorites')
+    }
+  }
+
+  const favoriteAnime = animeList.filter((anime) =>
+    favorites.includes(String(anime.id))
+  )
+
+
+  // EPISODE DATA
+  const displayedEpisodes =
+    apiEpisodes.length > 0 ? apiEpisodes : episodes
+
+  const currentEpisodeIndex = Math.max(
+    0,
+    displayedEpisodes.findIndex(
+      (episode) =>
+        Number(episode.episode ?? episode.episode_number) ===
+        routeEpisodeNumber
+    )
+  )
+
+  const activeEpisode = displayedEpisodes[currentEpisodeIndex]
+
+  const activeEpisodeNumber = activeEpisode
+    ? Number(activeEpisode.episode ?? activeEpisode.episode_number)
+    : routeEpisodeNumber
+
+  // SUBSCRIPTION ACCESS
+  const currentPlan = subscription?.plan || 'free'
+
+  const maxEpisodes =
+    currentPlan === 'premium'
+      ? Infinity
+      : currentPlan === 'standard'
+        ? 5
+        : 1
+
+  const activeEpisodeLocked = activeEpisodeNumber > maxEpisodes
+
+  const upgradePlan =
+    currentPlan === 'free' ? 'standard' : 'premium'
+
+  function goToPreviousEpisode() {
+    if (currentEpisodeIndex > 0 && activeAnime) {
+      const previousEpisode = displayedEpisodes[currentEpisodeIndex - 1]
+      const number = Number(
+        previousEpisode.episode ?? previousEpisode.episode_number
+      )
+
+      openWatchPage(activeAnime, number)
+    }
+  }
+
+  function goToNextEpisode() {
+    if (
+      currentEpisodeIndex < displayedEpisodes.length - 1 &&
+      activeAnime
+    ) {
+      const nextEpisode = displayedEpisodes[currentEpisodeIndex + 1]
+      const number = Number(
+        nextEpisode.episode ?? nextEpisode.episode_number
+      )
+
+      openWatchPage(activeAnime, number)
+    }
+  }
+
+  function selectEpisode(episodeNumber) {
+    if (!activeAnime) return
+
+    if (episodeNumber > maxEpisodes) {
+      goToPage('/subscription')
+      return
+    }
+
+    openWatchPage(activeAnime, episodeNumber)
+  }
+
+  function getAnimeGenres(animeId) {
+    return animeGenres
+      .filter((item) => item.anime_id === animeId)
+      .map((item) => {
+        return genreRecords.find(
+          (genreItem) => genreItem.id === item.genre_id
+        )?.name
+      })
+      .filter(Boolean)
+  }
+
+  // SEND PASSWORD RESET EMAIL
+  async function sendPasswordReset() {
+    setAuthError('')
+    setAuthMessage('')
+
+    if (!email.trim()) {
+      setAuthError('Please enter your account email first.')
+      return
+    }
+
+    setSendingReset(true)
+
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email.trim(),
+      {
+  redirectTo: `${window.location.origin}/reset-password`
+}
+    )
+
+    setSendingReset(false)
+
+    if (error) {
+      setAuthError(error.message)
+      return
+    }
+
+    setAuthMessage(
+      'Password reset email sent! Check your inbox and spam folder.'
+    )
+  }
+
+  // SAVE NEW PASSWORD
+  async function saveNewPassword() {
+    setResetError('')
+    setResetMessage('')
+
+    if (newPassword.length < 6) {
+      setResetError('Your password must have at least 6 characters.')
+      return
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setResetError('Your passwords do not match.')
+      return
+    }
+
+    setSavingPassword(true)
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword
+    })
+
+    setSavingPassword(false)
+
+    if (error) {
+      setResetError(error.message)
+      return
+    }
+
+    setNewPassword('')
+    setConfirmNewPassword('')
+    setIsResettingPassword(false)
+    setResetMessage('')
+    setShowAuth(true)
+    setAuthError('')
+    setAuthMessage('Your password has been changed successfully!')
+    setPassword('')
+  }
+
+  
+  // AUTHENTICATION ACTIONS
+  async function handleAuth() {
+    setAuthError('')
+    setAuthMessage('')
+
+    if (!email || !password) {
+      setAuthError('Please enter your email and password.')
+      return
+    }
+
+    if (isRegistering) {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password
+      })
+
+      if (error) {
+        setAuthError(error.message)
+        return
+      }
+
+      if (!data.session) {
+        setAuthMessage(
+          'Account created! Please check your email to confirm your account.'
+        )
+      } else {
+        setShowAuth(false)
+      }
+    } else {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+      })
+
+      if (error) {
+        setAuthError(error.message)
+        return
+      }
+
+      // Check whether this account is an administrator
+      const { data: adminData, error: adminError } = await supabase
+        .from('admin_users')
+        .select('user_id')
+        .eq('user_id', data.user.id)
+        .maybeSingle()
+
+      if (adminError) {
+        setAuthError('Could not verify administrator access. Please try again.')
+        console.error('Admin login check error:', adminError)
+        return
+      }
+
+      setUser(data.user)
+      setIsAdmin(!!adminData)
+      setAdminChecked(true)
+      setShowAuth(false)
+
+      if (adminData) {
+        goToPage('/admin')
+      }
+    }
+  }
+
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut()
+
+    if (error) {
+      setAuthError(error.message)
+    } else {
+      setFavorites([])
+      goToPage('/')
+    }
+  }
+
+  function openLogin() {
+    setIsRegistering(false)
+    setAuthError('')
+    setAuthMessage('')
+    setShowAuth(true)
+  }
+
+  // SUBSCRIPTION PLANS
+  function choosePlan(plan) {
+    if (!user) {
+      openLogin()
+      return
+    }
+
+    if (plan === 'free') {
+      setPaymentMessage('You are already on the Free plan.')
+      return
+    }
+
+    if (subscription?.plan === plan) {
+      setPaymentMessage(`You are already on the ${plan} plan.`)
+      return
+    }
+
+    setSelectedPlan(plan)
+    setPaymentMessage('')
+    setShowPayment(true)
+  }
+
+  // DEMO PAYMENT
+  
+  async function handleDemoPayment() {
+    if (!user || !selectedPlan) return
+
+    setPaymentMessage('')
+
+    if (!paymentReference.trim()) {
+      setPaymentMessage('Please enter your payment reference number.')
+      return
+    }
+
+    if (!paymentReceipt) {
+      setPaymentMessage('Please upload your payment receipt.')
+      return
+    }
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf'
+    ]
+
+    if (!allowedTypes.includes(paymentReceipt.type)) {
+      setPaymentMessage('Upload a JPG, PNG, WEBP, or PDF receipt.')
+      return
+    }
+
+    if (paymentReceipt.size > 5 * 1024 * 1024) {
+      setPaymentMessage('Your receipt must be 5 MB or smaller.')
+      return
+    }
+
+    setSubmittingPayment(true)
+    setPaymentMessage('Uploading your receipt...')
+
+    const safeFileName = paymentReceipt.name.replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_'
+    )
+
+    const receiptPath =
+      `${user.id}/${Date.now()}-${safeFileName}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('payment-receipts')
+      .upload(receiptPath, paymentReceipt, {
+        contentType: paymentReceipt.type,
+        upsert: false
+      })
+
+    if (uploadError) {
+      setSubmittingPayment(false)
+      setPaymentMessage(uploadError.message)
+      return
+    }
+
+    const amount = selectedPlan === 'standard' ? 99 : 199
+
+    const { error: insertError } = await supabase
+      .from('payment_requests')
+      .insert({
+        user_id: user.id,
+        plan: selectedPlan,
+        amount,
+        payment_method: paymentMethod,
+        reference_number: paymentReference.trim(),
+        receipt_url: receiptPath,
+        status: 'pending'
+      })
+
+    setSubmittingPayment(false)
+
+    if (insertError) {
+      setPaymentMessage(
+        'Receipt uploaded, but payment submission failed: ' +
+        insertError.message
+      )
+      return
+    }
+
+    setPaymentMessage(
+      'Payment submitted successfully! Please wait for admin approval.'
+    )
+
+    setPaymentReference('')
+    setPaymentReceipt(null)
+    setSelectedPlan(null)
+    setShowPayment(false)
+  }
+
+
+  // LOADING
+  if (authLoading) {
+    return <div className="page-loading">LOXADA ANIME</div>
+  }
+
+  // PASSWORD RESET SCREEN
+  if (isResettingPassword) {
+    return (
+      <div className="auth-overlay">
+        <div className="auth-box">
+          <p className="eyebrow">LOXADA ANIME ACCOUNT</p>
+          <h2>Create New Password</h2>
+          <p>Enter your new password below.</p>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              saveNewPassword()
+            }}
+          >
+            <input
+              type="password"
+              placeholder="New password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              minLength={6}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Confirm new password"
+              value={confirmNewPassword}
+              onChange={(event) => setConfirmNewPassword(event.target.value)}
+              minLength={6}
+              required
+            />
+
+            {resetError && (
+              <p className="auth-error">{resetError}</p>
+            )}
+
+            {resetMessage && (
+              <p className="auth-message">{resetMessage}</p>
+            )}
+
+            <button
+              type="submit"
+              className="auth-submit"
+              disabled={savingPassword}
+            >
+              {savingPassword ? 'Saving...' : 'Save New Password'}
+            </button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // LOGGED-IN USERS CANNOT OPEN LOGIN PAGE
+  if (user && location.pathname === '/login') {
+    if (!adminChecked) {
+      return <div className="page-loading">Checking account...</div>
+    }
+
+    return <Navigate to={isAdmin ? '/admin' : '/'} replace />
+  }
+
+
+if (location.pathname === '/admin') {
+  if (authLoading || !adminChecked) {
+    return <div className="page-loading">Checking administrator access...</div>
+  }
+
+  if (!user || !isAdmin) {
+    return (
+      <div className="admin-access-denied">
+        <h2>Access Denied</h2>
+        <p>Administrator access is required.</p>
+        <button onClick={() => navigate('/')}>Back to Website</button>
+      </div>
+    )
+  }
+
+  return <Admin onBack={() => navigate('/')} onLogout={handleLogout} />
+}
+
+
+  // REUSABLE ANIME CARD
+  function AnimeCard({ anime }) {
+    return (
+      <article
+        className="anime-card"
+        onClick={() => openAnimeDetails(anime)}
+      >
+        <div className="anime-poster">
+          {anime.poster_url ? (
+            <img
+              src={anime.poster_url}
+              alt={anime.title}
+              className="anime-poster-image"
+              loading="lazy"
+            />
+          ) : (
+            <div className="poster-placeholder">
+              {anime.title}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className={`favorite-button ${
+              favorites.includes(String(anime.id)) ? 'is-favorite' : ''
+            }`}
+            aria-label="Toggle favorite"
+            title={user ? 'Add to Favorites' : 'Log in to save favorites'}
+            onClick={(event) => {
+              event.stopPropagation()
+              toggleFavorite(anime.id)
+            }}
+          >
+            <Heart
+              size={18}
+              fill={
+                favorites.includes(anime.id)
+                  ? 'currentColor'
+                  : 'none'
+              }
+            />
+          </button>
+
+          <div className="poster-overlay">
+            <span>VIEW ANIME</span>
+          </div>
+        </div>
+
+        <div className="anime-info">
+          <h3>{anime.title}</h3>
+          <div className="anime-meta">
+            <span>{anime.release_year || 'Year unknown'}</span>
+            <span className="rating">
+              <Star size={13} fill="currentColor" />
+              {anime.rating || 'N/A'}
+            </span>
+          </div>
+        </div>
+      </article>
+    )
+  }
+
+  return (
+    <div className="website" id="top">
+      {favoriteMessage && (
+  <div className="favorite-toast">
+    <Heart size={16} />
+    {favoriteMessage}
+    <button
+      type="button"
+      onClick={() => setFavoriteMessage('')}
+      aria-label="Dismiss notification"
+    >
+      <X size={15} />
+    </button>
+  </div>
+)}
+
+      {/* NAVIGATION */}
+      <nav className="navbar">
+        <button
+          type="button"
+          className="logo"
+          onClick={() => goToPage('/')}
+        >
+          LOXADA<span>ANIME</span>
+        </button>
+
+        <div className="nav-links">
+          <button
+            type="button"
+            className={currentPage === '/' ? 'nav-link-active' : ''}
+            onClick={() => goToPage('/')}
+          >
+            Home
+          </button>
+
+          <button
+            type="button"
+            className={currentPage === '/anime' ? 'nav-link-active' : ''}
+            onClick={() => goToPage('/anime')}
+          >
+            Anime
+          </button>
+
+          <button
+            type="button"
+            className={`nav-section-button ${
+              currentPage === '/favorites' ? 'nav-link-active' : ''
+            }`}
+            onClick={() => goToPage('/favorites')}
+          >
+            <Heart size={16} />
+            Favorites
+          </button>
+
+          <button
+            type="button"
+            className={`nav-section-button ${
+              currentPage === '/subscription' ? 'nav-link-active' : ''
+            }`}
+            onClick={() => goToPage('/subscription')}
+          >
+            <Crown size={16} />
+            Subscription
+          </button>
+        </div>
+
+        <div className="nav-account">
+          {user ? (
+            <>
+              <span className="user-email">
+                {user.email}
+              </span>
+              <button
+                className="nav-button"
+                onClick={handleLogout}
+              >
+                Logout
+              </button>
+            </>
+          ) : (
+            <button className="nav-button" onClick={openLogin}>
+              <LogIn size={16} />
+              Login
+            </button>
+          )}
+        </div>
+      </nav>
+
+      {/* HOME PAGE */}
+      {currentPage === '/' && (
+        <>
+          <section
+            className="hero"
+            style={{
+              backgroundImage: `
+                linear-gradient(90deg, #08090c 0%, rgba(8,9,12,.94) 30%, rgba(8,9,12,.55) 65%, rgba(8,9,12,.2) 100%),
+                linear-gradient(0deg, #08090c 0%, transparent 45%),
+                url("${featuredAnime?.banner_url || featuredAnime?.poster_url || 'https://cdn.myanimelist.net/images/anime/6/73245.jpg'}")
+              `
+            }}
+          >
+            <div className="hero-content">
+              <div className="featured-label">
+                <span className="featured-dot"></span>
+                LOXADA FEATURED COLLECTION
+              </div>
+
+              <p className="hero-kicker">
+                THE GRAND ADVENTURE BEGINS
+              </p>
+
+              <h1>ONE PIECE</h1>
+
+              <div className="hero-meta">
+                <span>ADVENTURE</span>
+                <span>•</span>
+                <span>ACTION</span>
+                <span>•</span>
+                <span>ANIME</span>
+
+                {featuredAnime?.release_year && (
+                  <>
+                    <span>•</span>
+                    <span>{featuredAnime.release_year}</span>
+                  </>
+                )}
+              </div>
+
+              <p className="hero-description">
+                {featuredAnime?.synopsis ||
+                  'Join Monkey D. Luffy and the Straw Hat Pirates on their journey to find the legendary treasure and become the King of the Pirates.'}
+              </p>
+
+              <div className="hero-buttons">
+                <button
+                  className="primary-button"
+                  onClick={() => {
+                    if (featuredAnime) {
+                      openAnimeDetails(featuredAnime)
+                    } else {
+                      goToPage('/anime')
+                    }
+                  }}
+                >
+                  <Play size={17} fill="currentColor" />
+                  View Anime
+                </button>
+
+                <button
+                  className="secondary-button"
+                  onClick={() => goToPage('/anime')}
+                >
+                  Explore Collection
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            </div>
+
+            <div className="hero-caption">
+              <span>THE LOXADA ANIME COLLECTION</span>
+              <span>01 / FEATURED</span>
+            </div>
+          </section>
+
+          {trendingAnime.length > 0 && (
+            <section className="content-section">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">WHAT PEOPLE ARE WATCHING</p>
+                  <h2>Trending Now</h2>
+                </div>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => goToPage('/anime')}
+                >
+                  View all <ChevronRight size={16} />
+                </button>
+              </div>
+
+              <div className="anime-grid">
+                {trendingAnime.map((anime) => (
+                  <AnimeCard anime={anime} key={anime.id} />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* ANIME CATALOG */}
+      {currentPage === '/anime' && (
+        <main className="catalog page-view">
+          <div className="page-view-heading">
+            <p className="eyebrow">THE LOXADA COLLECTION</p>
+            <h1>Explore Anime</h1>
+            <p>Discover your next favorite series.</p>
+          </div>
+
+          <div className="section-heading catalog-heading">
+            <div>
+              <p className="eyebrow">FIND YOUR NEXT FAVORITE</p>
+              <h2>Anime Catalog</h2>
+            </div>
+
+            <div className="search-box">
+              <Search size={18} />
+              <input
+                type="text"
+                placeholder="Search anime..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && (
+                <button
+                  className="clear-search"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="genre-list">
+            {genres.map((item) => (
+              <button
+                type="button"
+                key={item}
+                onClick={() => setGenre(item)}
+                className={genre === item ? 'genre active' : 'genre'}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {loading && (
+            <p className="status-message">Loading anime...</p>
+          )}
+
+          {error && (
+            <p className="error-message">
+              Could not load anime: {error}
+            </p>
+          )}
+
+          {!loading && !error && (
+            <div className="anime-grid">
+              {filteredAnime.map((anime) => (
+                <AnimeCard anime={anime} key={anime.id} />
+              ))}
+            </div>
+          )}
+
+          {!loading && filteredAnime.length === 0 && !error && (
+            <p className="empty-message">
+              No anime found. Try another search or genre.
+            </p>
+          )}
+        </main>
+      )}
+
+      {/* ANIME DETAILS PAGE */}
+      {isAnimeDetailPage && (
+        <main className="detail-page page-view">
+          {loading ? (
+            <p className="status-message">Loading anime details...</p>
+          ) : !activeAnime ? (
+            <div className="page-empty-state">
+              <h2>Anime not found</h2>
+              <button
+                className="nav-button"
+                onClick={() => goToPage('/anime')}
+              >
+                Back to Anime
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                className="back-link"
+                onClick={() => goToPage('/anime')}
+              >
+                <ArrowLeft size={17} />
+                Back to Anime
+              </button>
+
+              <div className="detail-hero">
+                <div className="detail-poster-wrap">
+                  {activeAnime.poster_url ? (
+                    <img
+                      src={activeAnime.poster_url}
+                      alt={activeAnime.title}
+                      className="detail-poster"
+                    />
+                  ) : (
+                    <div className="detail-poster-placeholder">
+                      {activeAnime.title}
+                    </div>
+                  )}
+                </div>
+
+                <div className="detail-information">
+                  <p className="eyebrow">ANIME DETAILS</p>
+                  <h1>{activeAnime.title}</h1>
+
+                  <div className="detail-meta">
+                    <span>
+                      {activeAnime.release_year || 'Year unknown'}
+                    </span>
+                    <span className="rating">
+                      <Star size={15} fill="currentColor" />
+                      {activeAnime.rating || 'N/A'}
+                    </span>
+                  </div>
+
+                  <div className="detail-genres">
+                    {getAnimeGenres(activeAnime.id).length > 0 ? (
+                      getAnimeGenres(activeAnime.id).map((name) => (
+                        <span key={name}>{name}</span>
+                      ))
+                    ) : (
+                      <span>Anime</span>
+                    )}
+                  </div>
+
+                  <h3>Synopsis</h3>
+                  <p className="detail-synopsis">
+                    {activeAnime.synopsis || 'No synopsis available yet.'}
+                  </p>
+
+                  <div className="detail-actions">
+                    <button
+                      className="primary-button"
+                      onClick={() => openWatchPage(activeAnime, 1)}
+                    >
+                      <Play size={17} fill="currentColor" />
+                      Watch Episodes
+                    </button>
+
+                    <button
+                      className="details-favorite"
+                      onClick={() => toggleFavorite(activeAnime.id)}
+                    >
+                      <Heart
+                        size={17}
+                        fill={
+                          favorites.includes(activeAnime.id)
+                            ? 'currentColor'
+                            : 'none'
+                        }
+                      />
+                      {favorites.includes(activeAnime.id)
+                        ? 'Remove Favorite'
+                        : 'Add to Favorites'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <section className="detail-extra">
+                <p className="eyebrow">START WATCHING</p>
+                <h2>Ready to watch?</h2>
+                <p>
+                  Open the episode page to watch episodes and browse
+                  the available episode list.
+                </p>
+                <button
+                  className="primary-button"
+                  onClick={() => openWatchPage(activeAnime, 1)}
+                >
+                  <Play size={17} fill="currentColor" />
+                  Go to Episode 1
+                </button>
+              </section>
+            </>
+          )}
+        </main>
+      )}
+
+      {/* SEPARATE EPISODE WATCH PAGE */}
+      {isWatchPage && (
+        <main className="watch-page page-view">
+          {loading ? (
+            <p className="status-message">Loading anime...</p>
+          ) : !activeAnime ? (
+            <div className="page-empty-state">
+              <h2>Anime not found</h2>
+              <button
+                className="nav-button"
+                onClick={() => goToPage('/anime')}
+              >
+                Back to Anime
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                className="back-link"
+                onClick={() => goToPage(`/anime/${activeAnime.id}`)}
+              >
+                <ArrowLeft size={17} />
+                Back to Anime Details
+              </button>
+
+              <div className="watch-page-heading">
+                <p className="eyebrow">NOW WATCHING</p>
+                <h1>{activeAnime.title}</h1>
+                <p>
+                  Episode {activeEpisodeNumber}
+                  {activeEpisode?.title ? ` — ${activeEpisode.title}` : ''}
+                </p>
+              </div>
+
+              {apiLoading ? (
+                <p className="status-message">Loading episodes...</p>
+              ) : displayedEpisodes.length === 0 ? (
+                <div className="no-episodes">
+                  <Play size={32} />
+                  <h2>No Episodes Available</h2>
+                  <p>
+                    Episodes have not been added for this anime yet.
+                  </p>
+                  {apiError && (
+                    <p className="error-message">
+                      Episode service: {apiError}
+                    </p>
+                  )}
+                  <button
+                    className="secondary-button"
+                    onClick={() => goToPage(`/anime/${activeAnime.id}`)}
+                  >
+                    Back to Anime Details
+                  </button>
+                </div>
+              ) : (
+                <div className="watch-layout">
+                  {/* VIDEO PLAYER COLUMN */}
+                  <section className="watch-player-column">
+                    <div className="video-player-container watch-video-container">
+                      {activeEpisodeLocked ? (
+                        <div className="player-locked">
+                          <Lock size={35} />
+                          <h3>Episode Locked</h3>
+                          <p>
+                            This episode requires a {upgradePlan.toUpperCase()} plan.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => goToPage('/subscription')}
+                          >
+                            Upgrade Plan
+                          </button>
+                        </div>
+                      ) : activeAnime.api_id ? (
+                        <iframe
+                          className="anime-video"
+                          src={`https://anisrc.ru/embed/anime/${activeAnime.api_id}/${activeEpisodeNumber}`}
+                          title={`${activeAnime.title} Episode ${activeEpisodeNumber}`}
+                          width="100%"
+                          height="450"
+                          allowFullScreen
+                          allow="autoplay; fullscreen"
+                          style={{
+                            border: 'none',
+                            display: 'block'
+                          }}
+                        />
+                      ) : activeEpisode?.video_url ? (
+                        <video
+                          className="anime-video"
+                          controls
+                          preload="metadata"
+                          width="100%"
+                        >
+                          <source
+                            src={activeEpisode.video_url}
+                            type="video/mp4"
+                          />
+                          Your browser does not support video playback.
+                        </video>
+                      ) : (
+                        <div className="player-locked">
+                          <Play size={35} />
+                          <h3>Player Unavailable</h3>
+                          <p>
+                            No video URL is available for this episode.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="watch-episode-information">
+                      <p className="eyebrow">EPISODE INFORMATION</p>
+                      <h2>
+                        {activeEpisode?.title ||
+                          `Episode ${activeEpisodeNumber}`}
+                      </h2>
+
+                      <p>
+                        {activeEpisode?.overview ||
+                          'No episode description available.'}
+                      </p>
+
+                      {activeEpisode?.air_date && (
+                        <p className="episode-release-date">
+                          Release date: {activeEpisode.air_date}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="episode-navigation">
+                      <button
+                        type="button"
+                        className="episode-nav-button"
+                        onClick={goToPreviousEpisode}
+                        disabled={currentEpisodeIndex === 0}
+                      >
+                        <ChevronLeft size={18} />
+                        Previous Episode
+                      </button>
+
+                      <span className="episode-counter">
+                        Episode {activeEpisodeNumber} of {displayedEpisodes.length}
+                      </span>
+
+                      <button
+                        type="button"
+                        className="episode-nav-button"
+                        onClick={goToNextEpisode}
+                        disabled={
+                          currentEpisodeIndex >= displayedEpisodes.length - 1
+                        }
+                      >
+                        Next Episode
+                        <ChevronRight size={18} />
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* EPISODE LIST COLUMN */}
+                  <aside className="watch-episode-sidebar">
+                    <div className="watch-sidebar-heading">
+                      <div>
+                        <p className="eyebrow">AVAILABLE CONTENT</p>
+                        <h2>Episodes</h2>
+                      </div>
+                      <span>{displayedEpisodes.length}</span>
+                    </div>
+
+                    <div className="watch-episode-list">
+                      {displayedEpisodes.map((episode, index) => {
+                        const episodeNumber = Number(
+                          episode.episode ?? episode.episode_number
+                        )
+
+                        const isLocked = episodeNumber > maxEpisodes
+                        const isActive =
+                          episodeNumber === activeEpisodeNumber
+
+                        return (
+                          <button
+                            type="button"
+                            key={episode.id ?? `${episodeNumber}-${index}`}
+                            className={`watch-episode-item ${
+                              isActive ? 'watch-episode-active' : ''
+                            } ${isLocked ? 'watch-episode-locked' : ''}`}
+                            onClick={() => selectEpisode(episodeNumber)}
+                          >
+                            <span className="watch-episode-number">
+                              {isLocked ? (
+                                <Lock size={16} />
+                              ) : isActive ? (
+                                <Play size={16} fill="currentColor" />
+                              ) : (
+                                String(episodeNumber).padStart(2, '0')
+                              )}
+                            </span>
+
+                            <span className="watch-episode-text">
+                              <strong>Episode {episodeNumber}</strong>
+                              <span>
+                                {episode.title || `Episode ${episodeNumber}`}
+                              </span>
+                            </span>
+
+                            {isLocked && (
+                              <span className="episode-lock-label">
+                                Locked
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div className="watch-sidebar-plan">
+                      <p>
+                        Your plan: <strong>{currentPlan.toUpperCase()}</strong>
+                      </p>
+                      {currentPlan !== 'premium' && (
+                        <button
+                          type="button"
+                          onClick={() => goToPage('/subscription')}
+                        >
+                          Upgrade Plan <ChevronRight size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </aside>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      )}
+
+      {/* FAVORITES PAGE */}
+      {currentPage === '/favorites' && (
+        <main className="content-section page-view favorites-section">
+          <div className="page-view-heading">
+            <p className="eyebrow">YOUR PERSONAL COLLECTION</p>
+            <h1>
+              <Heart size={30} /> My Favorites
+            </h1>
+            <p>Your saved anime, all in one place.</p>
+          </div>
+
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">YOUR COLLECTION</p>
+              <h2>Saved Anime</h2>
+            </div>
+            <span className="saved-count">
+              {favoriteAnime.length} saved
+            </span>
+          </div>
+
+          {favoriteAnime.length > 0 ? (
+            <div className="anime-grid">
+              {favoriteAnime.map((anime) => (
+                <AnimeCard anime={anime} key={anime.id} />
+              ))}
+            </div>
+          ) : (
+            <div className="empty-favorites page-empty-state">
+              <Heart size={35} />
+              {user ? (
+                <>
+                  <p>You haven't saved any anime yet.</p>
+                  <button
+                    type="button"
+                    className="nav-button"
+                    onClick={() => goToPage('/anime')}
+                  >
+                    Browse Anime
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>Log in to save your favorite anime.</p>
+                  <button
+                    type="button"
+                    className="nav-button"
+                    onClick={openLogin}
+                  >
+                    <LogIn size={16} />
+                    Login to Favorites
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* SUBSCRIPTION PAGE */}
+      {currentPage === '/subscription' && (
+        <main className="plans-section page-view">
+          <div className="plans-intro page-view-heading">
+            <p className="eyebrow">MORE WAYS TO ENJOY ANIME</p>
+            <h1>
+              <Crown size={30} /> Choose Your Subscription
+            </h1>
+            <p>Find the membership that works for you.</p>
+
+            {user && subscription && (
+              <p className="current-subscription">
+                Your current plan:{' '}
+                <strong>{subscription.plan.toUpperCase()}</strong>
+              </p>
+            )}
+          </div>
+
+          <div className="plans-container">
+            <div className="plan-card">
+              <h3>Free</h3>
+              <h2>₱0</h2>
+              <p>Basic anime access</p>
+              <p>Limited episodes</p>
+              <p>Standard quality</p>
+              <button onClick={() => choosePlan('free')}>
+                {subscription?.plan === 'free' ? 'Current Plan' : 'Choose Free'}
+              </button>
+            </div>
+
+            <div className="plan-card">
+              <h3>Standard</h3>
+              <h2>₱99 <small>/ month</small></h2>
+              <p>More anime and episodes</p>
+              <p>HD video quality</p>
+              <p>Ad-free experience</p>
+              <button onClick={() => choosePlan('standard')}>
+                {subscription?.plan === 'standard' ? 'Current Plan' : 'Choose Standard'}
+              </button>
+            </div>
+
+            <div className="plan-card premium">
+              <div className="plan-tag">
+                <Crown size={14} /> PREMIUM
+              </div>
+              <h3>Premium</h3>
+              <h2>₱199 <small>/ month</small></h2>
+              <p>Full anime catalog</p>
+              <p>All available episodes</p>
+              <p>Highest available quality</p>
+              <button onClick={() => choosePlan('premium')}>
+                {subscription?.plan === 'premium' ? 'Current Plan' : 'Choose Premium'}
+              </button>
+            </div>
+          </div>
+
+          {paymentMessage && !showPayment && (
+            <p className="payment-status">{paymentMessage}</p>
+          )}
+        </main>
+      )}
+
+      {/* LOGIN AND REGISTER */}
+      {showAuth && (
+        <div
+          className="auth-overlay"
+          onClick={() => setShowAuth(false)}
+        >
+          <div
+            className="auth-box"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              className="auth-close"
+              onClick={() => setShowAuth(false)}
+              aria-label="Close login"
+            >
+              <X size={20} />
+            </button>
+
+            <p className="eyebrow">LOXADA ANIME ACCOUNT</p>
+            <h2>{isRegistering ? 'Create Account' : 'Welcome Back'}</h2>
+            <p>
+              {isRegistering
+                ? 'Join the LOXADA ANIME community.'
+                : 'Log in to continue watching.'}
+            </p>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                handleAuth()
+              }}
+            >
+              <input
+                type="email"
+                placeholder="Email address"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+
+              <input
+                type="password"
+                placeholder="Password (minimum 6 characters)"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                minLength={6}
+                required
+              />
+
+              {!isRegistering && (
+                <button
+                  type="button"
+                  className="forgot-password-button"
+                  onClick={sendPasswordReset}
+                  disabled={sendingReset}
+                >
+                  {sendingReset ? 'Sending...' : 'Forgot Password?'}
+                </button>
+              )}
+
+              {authError && <p className="auth-error">{authError}</p>}
+              {authMessage && <p className="auth-message">{authMessage}</p>}
+
+              <button type="submit" className="auth-submit">
+                {isRegistering ? 'Create Account' : 'Log In'}
+              </button>
+            </form>
+
+            <p className="auth-switch">
+              {isRegistering
+                ? 'Already have an account?'
+                : "Don't have an account?"}
+              <button
+                onClick={() => {
+                  setIsRegistering(!isRegistering)
+                  setAuthError('')
+                  setAuthMessage('')
+                }}
+              >
+                {isRegistering ? 'Log In' : 'Register'}
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
+
+      
+  
+      {/* PAYMENT CHECKOUT */}
+      {showPayment && selectedPlan && (
+        <div className="payment-overlay">
+          <div className="payment-box redesigned-payment-box">
+            <button
+              className="payment-close"
+              onClick={() => setShowPayment(false)}
+              disabled={submittingPayment}
+              aria-label="Close checkout"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="checkout-header">
+              <p className="eyebrow">LOXADA ANIME MEMBERSHIP</p>
+              <h2>Complete Your Subscription</h2>
+              <p>One more step to enjoy more anime.</p>
+            </div>
+
+            <div className="checkout-summary redesigned-summary">
+              <div>
+                <span className="checkout-summary-label">SELECTED MEMBERSHIP</span>
+                <h3>{selectedPlan.toUpperCase()}</h3>
+                <span className="checkout-summary-duration">30 days of access</span>
+              </div>
+              <div className="checkout-price">
+                <strong>
+                  {selectedPlan === 'standard' ? '₱99' : '₱199'}
+                </strong>
+                <span>/ month</span>
+              </div>
+            </div>
+
+            <div className="checkout-section">
+              <div className="checkout-section-heading">
+                <span className="checkout-step">01</span>
+                <div>
+                  <h3>Choose Payment Method</h3>
+                  <p>Select where you will send your payment.</p>
+                </div>
+              </div>
+
+              <div className="payment-method-options redesigned-methods">
+                {[
+                  { id: 'gcash', name: 'GCash', symbol: 'G' },
+                  { id: 'maya', name: 'Maya', symbol: 'M' },
+                  { id: 'bank_transfer', name: 'Bank Transfer', symbol: 'B' }
+                ].map((method) => (
+                  <button
+                    type="button"
+                    key={method.id}
+                    className={
+                      paymentMethod === method.id
+                        ? 'payment-method-option redesigned-method active'
+                        : 'payment-method-option redesigned-method'
+                    }
+                    onClick={() => setPaymentMethod(method.id)}
+                    disabled={submittingPayment}
+                  >
+                    <span className="method-symbol">{method.symbol}</span>
+                    <span>{method.name}</span>
+                    <span className="method-check">
+                      {paymentMethod === method.id ? '✓' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="payment-instructions redesigned-instructions">
+              <div className="instructions-heading">
+                <span className="instructions-icon">₱</span>
+                <div>
+                  <h3>
+                    {paymentMethod === 'bank_transfer'
+                      ? 'Bank Transfer Details'
+                      : paymentMethod === 'gcash'
+                        ? 'GCash Payment Details'
+                        : 'Maya Payment Details'}
+                  </h3>
+                  <span>OFFICIAL PAYMENT INFORMATION</span>
+                </div>
+              </div>
+
+              <p className="account-placeholder">
+                Official receiving account details will be displayed here.
+              </p>
+
+              <div className="payment-warning">
+                <span>!</span>
+                <p>
+                  Do not send money until the official receiving account
+                  details are displayed.
+                </p>
+              </div>
+            </div>
+
+            <div className="checkout-section">
+              <div className="checkout-section-heading">
+                <span className="checkout-step">02</span>
+                <div>
+                  <h3>Payment Verification</h3>
+                  <p>Enter your transaction details below.</p>
+                </div>
+              </div>
+
+              <label className="checkout-label" htmlFor="payment-reference">
+                Payment Reference Number
+              </label>
+              <input
+                id="payment-reference"
+                className="checkout-input"
+                value={paymentReference}
+                onChange={(event) =>
+                  setPaymentReference(event.target.value)
+                }
+                placeholder="Enter your payment reference number"
+                disabled={submittingPayment}
+              />
+
+              <label className="checkout-label" htmlFor="payment-receipt">
+                Upload Payment Receipt
+              </label>
+
+              <label
+                className="receipt-upload-area"
+                htmlFor="payment-receipt"
+              >
+                <span className="receipt-upload-icon">↑</span>
+                <strong>
+                  {paymentReceipt ? 'Receipt selected' : 'Choose your receipt'}
+                </strong>
+                <span>
+                  {paymentReceipt
+                    ? paymentReceipt.name
+                    : 'Click to browse your files'}
+                </span>
+                <small>JPG, PNG, WEBP or PDF · Maximum 5 MB</small>
+              </label>
+
+              <input
+                id="payment-receipt"
+                className="receipt-hidden-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(event) =>
+                  setPaymentReceipt(event.target.files?.[0] || null)
+                }
+                disabled={submittingPayment}
+              />
+            </div>
+
+            <div className="checkout-security-note">
+              <span>✓</span>
+              <p>
+                Your subscription will only activate after an administrator
+                verifies and approves your payment.
+              </p>
+            </div>
+
+            {paymentMessage && (
+              <p className="payment-status">{paymentMessage}</p>
+            )}
+
+            <button
+              className="checkout-pay-button redesigned-submit"
+              onClick={handleDemoPayment}
+              disabled={submittingPayment}
+            >
+              {submittingPayment
+                ? 'Submitting Payment...'
+                : 'Submit Payment for Approval'}
+            </button>
+
+            <p className="checkout-footer-note">
+              SECURE PAYMENT SUBMISSION · LOXADA ANIME
+            </p>
+          </div>
+        </div>
+      )}
+
+
+
+      {/* FOOTER */}
+      <footer className="footer">
+        <button
+          type="button"
+          className="logo"
+          onClick={() => goToPage('/')}
+        >
+          LOXADA<span>ANIME</span>
+        </button>
+        <p>Discover. Explore. Enjoy.</p>
+        <p>© 2026 LOXADA ANIME. All rights reserved.</p>
+      </footer>
+    </div>
+  )
+}
+
+export default App
