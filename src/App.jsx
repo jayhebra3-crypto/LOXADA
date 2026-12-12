@@ -1725,7 +1725,7 @@ function App() {
                       ) : activeAnime.api_id ? (
                         <iframe
                           className="anime-video"
-                          src={`https://anisrc.ru/embed/anime/${activeAnime.api_id}/${activeEpisodeNumber}`}
+                          src={`https://anime.playapi.cyou/embed?id=${activeAnime.api_id}&ep=${activeEpisodeNumber}`}
                           title={`${activeAnime.title} Episode ${activeEpisodeNumber}`}
                           width="100%"
                           height="450"
@@ -2089,22 +2089,158 @@ function App() {
         </main>
       )}
 
+      
       {/* SUBSCRIPTION PAGE */}
       {currentPage === '/subscription' && (
         <main className="plans-section page-view">
           <div className="plans-intro page-view-heading">
-            <p className="eyebrow">MORE WAYS TO ENJOY ANIME</p>
+            <p className="eyebrow">LOXADA ANIME MEMBERSHIP</p>
             <h1>
-              <Crown size={30} /> Choose Your Subscription
+              <Crown size={30} /> My Subscription
             </h1>
-            <p>Find the membership that works for you.</p>
+            <p>Manage your membership and enjoy more anime.</p>
+          </div>
 
-            {user && subscription && (
-              <p className="current-subscription">
-                Your current plan:{' '}
-                <strong>{subscription.plan.toUpperCase()}</strong>
-              </p>
-            )}
+          {user && subscription && (
+            <section
+              style={{
+                maxWidth: '850px',
+                margin: '0 auto 40px',
+                padding: '25px',
+                borderRadius: '14px',
+                border: '1px solid #343d4b',
+                background: '#171b23',
+                textAlign: 'left'
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px'
+                }}
+              >
+                <p className="eyebrow">YOUR CURRENT MEMBERSHIP</p>
+
+                <span
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: '20px',
+                    background:
+                      subscription.status === 'active'
+                        ? 'rgba(46, 204, 113, 0.15)'
+                        : 'rgba(230, 170, 70, 0.15)',
+                    color:
+                      subscription.status === 'active'
+                        ? '#65df9b'
+                        : '#e8bd73',
+                    fontSize: '11px',
+                    fontWeight: 800
+                  }}
+                >
+                  {subscription.status?.toUpperCase() || 'UNKNOWN'}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '16px',
+                  margin: '15px 0 20px'
+                }}
+              >
+                <div
+                  style={{
+                    width: '55px',
+                    height: '55px',
+                    flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: '12px',
+                    background: '#29243A',
+                    color: '#e8c66a'
+                  }}
+                >
+                  <Crown size={28} />
+                </div>
+
+                <div>
+                  <h2 style={{ margin: 0, color: '#fff' }}>
+                    {currentPlan.toUpperCase()} PLAN
+                  </h2>
+                  <p style={{ margin: '5px 0 0', color: '#aeb7c5' }}>
+                    Your current LOXADA ANIME membership
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  borderTop: '1px solid #343b48',
+                  paddingTop: '15px',
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '15px'
+                }}
+              >
+                <div>
+                  <span style={{ color: '#aeb7c5', fontSize: '12px' }}>
+                    Subscription Status
+                  </span>
+                  <p style={{ color: '#fff', fontWeight: 700 }}>
+                    {subscription.status === 'active'
+                      ? 'Active Membership'
+                      : subscription.status?.toUpperCase() || 'Unknown'}
+                  </p>
+                </div>
+
+                <div>
+                  <span style={{ color: '#aeb7c5', fontSize: '12px' }}>
+                    Episode Access
+                  </span>
+                  <p style={{ color: '#fff', fontWeight: 700 }}>
+                    {currentPlan === 'premium'
+                      ? 'All available episodes'
+                      : currentPlan === 'standard'
+                        ? 'First 5 episodes'
+                        : 'First episode'}
+                  </p>
+                </div>
+              </div>
+
+              {subscription.status === 'active' && (
+                <p
+                  style={{
+                    margin: '15px 0 0',
+                    color: '#65df9b',
+                    fontSize: '13px'
+                  }}
+                >
+                  ✓ Your membership is active. Enjoy watching!
+                </p>
+              )}
+            </section>
+          )}
+
+          {!user && (
+            <p className="payment-status">
+              Please log in to view and manage your subscription.
+            </p>
+          )}
+
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">MEMBERSHIP OPTIONS</p>
+              <h2>
+                {currentPlan === 'premium'
+                  ? 'Your Premium Membership'
+                  : 'Explore Other Plans'}
+              </h2>
+            </div>
           </div>
 
           <div className="plans-container">
@@ -2112,10 +2248,14 @@ function App() {
               <h3>Free</h3>
               <h2>₱0</h2>
               <p>Basic anime access</p>
-              <p>Limited episodes</p>
+              <p>First episode access</p>
               <p>Standard quality</p>
-              <button onClick={() => choosePlan('free')}>
-                {subscription?.plan === 'free' ? 'Current Plan' : 'Choose Free'}
+
+              <button
+                disabled={currentPlan === 'free'}
+                onClick={() => choosePlan('free')}
+              >
+                {currentPlan === 'free' ? 'Your Current Plan' : 'Choose Free'}
               </button>
             </div>
 
@@ -2123,10 +2263,18 @@ function App() {
               <h3>Standard</h3>
               <h2>₱99 <small>/ month</small></h2>
               <p>More anime and episodes</p>
+              <p>First 5 episodes</p>
               <p>HD video quality</p>
-              <p>Ad-free experience</p>
-              <button onClick={() => choosePlan('standard')}>
-                {subscription?.plan === 'standard' ? 'Current Plan' : 'Choose Standard'}
+
+              <button
+                disabled={currentPlan === 'standard'}
+                onClick={() => choosePlan('standard')}
+              >
+                {currentPlan === 'standard'
+                  ? 'Your Current Plan'
+                  : currentPlan === 'premium'
+                    ? 'Premium Includes This'
+                    : 'Upgrade to Standard'}
               </button>
             </div>
 
@@ -2139,8 +2287,14 @@ function App() {
               <p>Full anime catalog</p>
               <p>All available episodes</p>
               <p>Highest available quality</p>
-              <button onClick={() => choosePlan('premium')}>
-                {subscription?.plan === 'premium' ? 'Current Plan' : 'Choose Premium'}
+
+              <button
+                disabled={currentPlan === 'premium'}
+                onClick={() => choosePlan('premium')}
+              >
+                {currentPlan === 'premium'
+                  ? 'Your Current Plan'
+                  : 'Upgrade to Premium'}
               </button>
             </div>
           </div>
@@ -2150,6 +2304,7 @@ function App() {
           )}
         </main>
       )}
+
 
       {/* LOGIN AND REGISTER */}
       {showAuth && (

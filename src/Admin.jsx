@@ -16,11 +16,13 @@ import {
   Crown,
   Search,
   X,
-  CreditCard
+  CreditCard,
+  BarChart3
 } from 'lucide-react'
 
 function Admin({ onBack, onLogout }) {
   const [activeSection, setActiveSection] = useState('dashboard')
+  const [analyticsYear, setAnalyticsYear] = useState('2026')
 
   // Main data
   const [animeList, setAnimeList] = useState([])
@@ -620,6 +622,111 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     (user) => getUserPlan(user) === 'premium'
   ).length
 
+  
+  // -------------------------
+  // ANALYTICS DATA
+  // -------------------------
+
+  // These are fictional, industry-inspired demonstration figures.
+  // They are NOT actual Crunchyroll, Netflix, or LOXADA historical records.
+  const demoAnalytics = {
+    2023: {
+      users: [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 40],
+      payments: [2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8],
+      revenue: [598, 598, 897, 897, 1196, 1196, 1495, 1495, 1794, 1794, 2093, 2392]
+    },
+    2024: {
+      users: [35, 38, 42, 45, 48, 52, 56, 60, 64, 68, 74, 82],
+      payments: [7, 8, 8, 9, 10, 10, 11, 12, 13, 14, 15, 17],
+      revenue: [2093, 2392, 2392, 2691, 2990, 2990, 3289, 3588, 3887, 4186, 4485, 5083]
+    },
+    2025: {
+      users: [70, 76, 82, 88, 95, 102, 110, 118, 126, 135, 145, 158],
+      payments: [14, 15, 16, 18, 19, 20, 22, 24, 25, 27, 29, 32],
+      revenue: [4186, 4485, 4784, 5382, 5681, 5980, 6578, 7176, 7475, 8073, 8671, 9568]
+    }
+  }
+
+  const selectedYearNumber = Number(analyticsYear)
+  const isDemoYear = selectedYearNumber >= 2023 && selectedYearNumber <= 2025
+
+  const yearlyUsers = users.filter((user) => {
+    if (!user.created_at) return false
+    return new Date(user.created_at).getFullYear() === selectedYearNumber
+  })
+
+  const yearlyPaymentRequests = paymentRequests.filter((payment) => {
+    if (!payment.created_at) return false
+    return new Date(payment.created_at).getFullYear() === selectedYearNumber
+  })
+
+  const yearlyApprovedPayments = yearlyPaymentRequests.filter(
+    (payment) => payment.status === 'approved'
+  )
+
+  const yearlyRevenue = yearlyApprovedPayments.reduce(
+    (total, payment) => total + (Number(payment.amount) || 0),
+    0
+  )
+
+  const analyticsMonths = Array.from({ length: 12 }, (_, index) => {
+    if (isDemoYear) {
+      const demo = demoAnalytics[selectedYearNumber]
+
+      return {
+        label: new Date(selectedYearNumber, index, 1).toLocaleString('en', {
+          month: 'short'
+        }),
+        users: demo.users[index],
+        payments: demo.payments[index],
+        revenue: demo.revenue[index]
+      }
+    }
+
+    const monthUsers = yearlyUsers.filter(
+      (user) => new Date(user.created_at).getMonth() === index
+    )
+
+    const monthPayments = yearlyApprovedPayments.filter(
+      (payment) => new Date(payment.created_at).getMonth() === index
+    )
+
+    return {
+      label: new Date(selectedYearNumber, index, 1).toLocaleString('en', {
+        month: 'short'
+      }),
+      users: monthUsers.length,
+      payments: monthPayments.length,
+      revenue: monthPayments.reduce(
+        (total, payment) => total + (Number(payment.amount) || 0),
+        0
+      )
+    }
+  })
+
+  const displayedYearlyUsers = isDemoYear
+    ? analyticsMonths.reduce((total, month) => total + month.users, 0)
+    : yearlyUsers.length
+
+  const displayedYearlyPayments = isDemoYear
+    ? analyticsMonths.reduce((total, month) => total + month.payments, 0)
+    : yearlyApprovedPayments.length
+
+  const displayedYearlyRevenue = isDemoYear
+    ? analyticsMonths.reduce((total, month) => total + month.revenue, 0)
+    : yearlyRevenue
+
+  const maxMonthlyUsers = Math.max(
+    1,
+    ...analyticsMonths.map((month) => month.users)
+  )
+
+  const maxMonthlyRevenue = Math.max(
+    1,
+    ...analyticsMonths.map((month) => month.revenue)
+  )
+
+
   const filteredAnime = animeList.filter((anime) =>
     anime.title?.toLowerCase().includes(animeSearch.toLowerCase())
   )
@@ -649,6 +756,7 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     { id: 'episodes', label: 'Manage Episodes', icon: ListVideo },
     { id: 'users', label: 'Users & Subscriptions', icon: Users },
     { id: 'payments', label: 'Payment Requests', icon: CreditCard },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings }
   ]
 
@@ -1420,6 +1528,205 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
           </section>
         )}
 
+
+        {/* ANALYTICS */}
+        {activeSection === 'analytics' && (
+          <section>
+            <header className="admin-header">
+              <div>
+                <h1>Platform Analytics</h1>
+                <p>Yearly registration and approved-payment overview.</p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <label htmlFor="analytics-year">Year</label>
+                <select
+                  id="analytics-year"
+                  value={analyticsYear}
+                  onChange={(e) => setAnalyticsYear(e.target.value)}
+                >
+                  <option value="2023">2023</option>
+                  <option value="2024">2024</option>
+                  <option value="2025">2025</option>
+                  <option value="2026">2026</option>
+                </select>
+              </div>
+            </header>
+
+            <div className="admin-welcome">
+              <h2>{analyticsYear} Annual Report</h2>
+              <p>
+  {isDemoYear
+    ? 'DEMO DATA: Industry-inspired simulated figures for demonstration only. These are not actual historical LOXADA records.'
+    : 'LIVE DATA: Figures are calculated from records currently stored in your Supabase database.'}
+</p>
+            </div>
+
+            <div className="admin-stats-grid">
+              <div className="admin-stat-card">
+                <Users size={26} />
+                <p>New Registered Users</p>
+                <h2>{isDemoYear
+  ? displayedYearlyUsers.toLocaleString('en-PH')
+  : usersLoading ? '...' : userError ? '—' : displayedYearlyUsers}</h2>
+              </div>
+
+              <div className="admin-stat-card">
+                <CreditCard size={26} />
+                <p>Approved Payments</p>
+                <h2>{isDemoYear
+  ? displayedYearlyPayments.toLocaleString('en-PH')
+  : paymentsLoading ? '...' : displayedYearlyPayments}</h2>
+              </div>
+
+              <div className="admin-stat-card">
+                <Crown size={26} />
+                <p>Approved Payment Amount</p>
+                <h2>
+                  {paymentsLoading
+                    ? '...'
+                    : `₱${displayedYearlyRevenue.toLocaleString('en-PH', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}`}
+                </h2>
+              </div>
+
+              <div className="admin-stat-card">
+                <Film size={26} />
+                <p>Anime in Current Catalog</p>
+                <h2>{loading ? '...' : totalAnime}</h2>
+              </div>
+            </div>
+
+            <div className="admin-welcome" style={{ marginTop: '24px' }}>
+              <h2>Monthly User Registrations — {analyticsYear}</h2>
+              <p>Number of accounts created in each month.</p>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                  gap: '14px',
+                  alignItems: 'end',
+                  marginTop: '24px'
+                }}
+              >
+                {analyticsMonths.map((month) => (
+                  <div
+                    key={`users-${month.label}`}
+                    style={{ textAlign: 'center', minWidth: 0 }}
+                  >
+                    <strong style={{ display: 'block', marginBottom: '6px' }}>
+                      {month.users}
+                    </strong>
+                    <div
+                      title={`${month.users} registrations`}
+                      style={{
+                        height: `${Math.max(5, (month.users / maxMonthlyUsers) * 150)}px`,
+                        background: '#8b5cf6',
+                        borderRadius: '6px 6px 0 0',
+                        maxWidth: '42px',
+                        margin: '0 auto'
+                      }}
+                    />
+                    <small style={{ display: 'block', marginTop: '7px' }}>
+                      {month.label}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="admin-welcome" style={{ marginTop: '20px' }}>
+              <h2>Monthly Approved Payment Amount — {analyticsYear}</h2>
+              <p>
+                Amounts are grouped by payment request submission date and include
+                only requests whose current status is approved.
+              </p>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                  gap: '14px',
+                  alignItems: 'end',
+                  marginTop: '24px'
+                }}
+              >
+                {analyticsMonths.map((month) => (
+                  <div
+                    key={`revenue-${month.label}`}
+                    style={{ textAlign: 'center', minWidth: 0 }}
+                  >
+                    <strong
+                      style={{
+                        display: 'block',
+                        marginBottom: '6px',
+                        fontSize: '12px',
+                        overflowWrap: 'anywhere'
+                      }}
+                    >
+                      ₱{month.revenue.toLocaleString('en-PH')}
+                    </strong>
+                    <div
+                      title={`₱${month.revenue.toLocaleString('en-PH')}`}
+                      style={{
+                        height: `${Math.max(5, (month.revenue / maxMonthlyRevenue) * 150)}px`,
+                        background: '#22c55e',
+                        borderRadius: '6px 6px 0 0',
+                        maxWidth: '42px',
+                        margin: '0 auto'
+                      }}
+                    />
+                    <small style={{ display: 'block', marginTop: '7px' }}>
+                      {month.label}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="admin-welcome" style={{ marginTop: '20px' }}>
+              <h2>Current Subscription Mix</h2>
+              <p>
+                This is the current user plan breakdown, not a historical
+                year-by-year snapshot.
+              </p>
+              <div className="admin-plan-summary">
+                <div>
+                  <span>Free</span>
+                  <strong>{usersLoading || userError ? '—' : freeUsers}</strong>
+                </div>
+                <div>
+                  <span>Standard</span>
+                  <strong>{usersLoading || userError ? '—' : standardUsers}</strong>
+                </div>
+                <div>
+                  <span>Premium</span>
+                  <strong>{usersLoading || userError ? '—' : premiumUsers}</strong>
+                </div>
+              </div>
+            </div>
+
+            <p className="admin-form-error" style={{ marginTop: '18px' }}>
+              Data note: this version does not include watch counts or historical
+              subscription snapshots because those records are not currently
+              available in the Admin.jsx data sources. Revenue is based on the
+              approved payment requests currently returned by Supabase.
+            </p>
+
+            <button
+              type="button"
+              onClick={refreshDashboard}
+              disabled={refreshing}
+              style={{ marginTop: '16px' }}
+            >
+              <RefreshCw size={17} />
+              {refreshing ? 'Refreshing...' : 'Refresh Analytics'}
+            </button>
+          </section>
+        )}
 
         {/* SETTINGS */}
         {activeSection === 'settings' && (
