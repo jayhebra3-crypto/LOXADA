@@ -4,7 +4,7 @@ import { getEpisode } from './services/episodeApi'
 import {
   Search, Play, Heart, Star, X, LogIn, Crown,
   ChevronRight, ChevronLeft, Lock, ArrowLeft,
-  UserRound, Settings
+  UserRound, Settings, Bell
 } from 'lucide-react'
 import './App.css'
 import { useNavigate, useLocation, Navigate } from 'react-router-dom'
@@ -32,6 +32,9 @@ function App() {
 
   const [user, setUser] = useState(null)
   const [subscription, setSubscription] = useState(null)
+  const [paymentHistory, setPaymentHistory] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [showNotificationPanel, setShowNotificationPanel] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminChecked, setAdminChecked] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
@@ -282,44 +285,69 @@ function App() {
     }
   }, [activeAnime?.id, activeAnime?.api_id])
 
-  // SUBSCRIPTION
-  async function fetchSubscription(userId) {
-    const { data, error } = await supabase
-      .from('subscriptions')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle()
+  
+// SUBSCRIPTION
+async function fetchSubscription(userId) {
+  const { data, error } = await supabase
+    .from('subscriptions')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle()
 
-    if (error) {
-      console.error('Subscription error:', error)
+  if (error) {
+    console.error('Subscription error:', error)
+    setSubscription(null)
+    return
+  }
+
+  if (!data) {
+    const { data: newSubscription, error: insertError } =
+      await supabase
+        .from('subscriptions')
+        .insert({
+          user_id: userId,
+          plan: 'free',
+          status: 'active'
+        })
+        .select()
+        .single()
+
+    if (insertError) {
+      console.error('Free subscription error:', insertError)
       setSubscription(null)
       return
     }
 
-    if (!data) {
-      const { data: newSubscription, error: insertError } =
-        await supabase
-          .from('subscriptions')
-          .insert({
-            user_id: userId,
-            plan: 'free',
-            status: 'active'
-          })
-          .select()
-          .single()
+    setSubscription(newSubscription)
+    return
+  }
 
-      if (insertError) {
-        console.error('Free subscription error:', insertError)
-        setSubscription(null)
-        return
-      }
+  // Check whether the subscription has expired
+  if (
+    data.status === 'active' &&
+    data.expires_at &&
+    new Date(data.expires_at) <= new Date()
+  ) {
+    const { data: expiredSubscription, error: updateError } =
+      await supabase
+        .from('subscriptions')
+        .update({ status: 'expired' })
+        .eq('id', data.id)
+        .select()
+        .single()
 
-      setSubscription(newSubscription)
+    if (updateError) {
+      console.error('Subscription expiration error:', updateError)
+      setSubscription(data)
       return
     }
 
-    setSubscription(data)
+    setSubscription(expiredSubscription)
+    return
   }
+
+  setSubscription(data)
+}
 
   async function fetchFavorites(userId) {
     const { data, error } = await supabase
@@ -335,6 +363,79 @@ function App() {
 
     setFavorites((data ?? []).map((item) => String(item.anime_id)))
   }
+
+
+async function fetchPaymentHistory(userId) {
+  const { data, error } = await supabase
+    .from('payment_requests')
+    .select('id, created_at, plan, amount, payment_method, reference_number, status')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('Payment history error:', error)
+    return
+  }
+
+  setPaymentHistory(data ?? [])
+}
+
+async function fetchNotifications(userId) {
+  async function markNotificationAsRead(notificationId) {
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+
+  if (error) {
+    console.error('Notification update error:', error)
+    return
+  }
+
+  setNotifications((previous) =>
+    previous.map((notification) =>
+      notification.id === notificationId
+        ? { ...notification, is_read: true }
+        : notification
+    )
+  )
+}
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('Notification loading error:', error)
+    setNotifications([])
+    return
+  }
+
+  setNotifications(data ?? [])
+}
+
+async function markNotificationAsRead(notificationId) {
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+
+  if (error) {
+    console.error('Notification update error:', error)
+    alert('Could not mark notification as read.')
+    return
+  }
+
+  setNotifications((previous) =>
+    previous.map((notification) =>
+      notification.id === notificationId
+        ? { ...notification, is_read: true }
+        : notification
+    )
+  )
+}
+
 
   // AUTHENTICATION
   useEffect(() => {
@@ -353,11 +454,15 @@ function App() {
         checkAdmin(currentUser.id)
         fetchSubscription(currentUser.id)
         fetchFavorites(currentUser.id)
+        fetchPaymentHistory(currentUser.id)
+        fetchNotifications(currentUser.id)
       } else {
         setIsAdmin(false)
         setAdminChecked(true)
         setSubscription(null)
         setFavorites([])
+        setPaymentHistory([])
+        setNotifications([])
       }
     }
 
@@ -514,20 +619,40 @@ function App() {
     ? Number(activeEpisode.episode ?? activeEpisode.episode_number)
     : routeEpisodeNumber
 
-  // SUBSCRIPTION ACCESS
-  const currentPlan = subscription?.plan || 'free'
+  
+// SUBSCRIPTION ACCESS
+const subscriptionIsActive =
+  subscription?.status === 'active' &&
+  (
+    !subscription?.expires_at ||
+    new Date(subscription.expires_at) > new Date()
+  )
 
-  const maxEpisodes =
-    currentPlan === 'premium'
-      ? Infinity
-      : currentPlan === 'standard'
-        ? 5
-        : 1
+  const showExpirationReminder =
+  subscriptionIsActive &&
+  subscription?.plan !== 'free' &&
+  subscription?.expires_at &&
+  (
+    new Date(subscription.expires_at).getTime() -
+    Date.now()
+  ) <= 3 * 24 * 60 * 60 * 1000
 
-  const activeEpisodeLocked = activeEpisodeNumber > maxEpisodes
+const currentPlan = subscriptionIsActive
+  ? subscription?.plan || 'free'
+  : 'free'
 
-  const upgradePlan =
-    currentPlan === 'free' ? 'standard' : 'premium'
+const maxEpisodes =
+  currentPlan === 'premium'
+    ? Infinity
+    : currentPlan === 'standard'
+      ? 5
+      : 1
+
+const activeEpisodeLocked = activeEpisodeNumber > maxEpisodes
+
+const upgradePlan =
+  currentPlan === 'free' ? 'standard' : 'premium'
+
 
   function goToPreviousEpisode() {
     if (currentEpisodeIndex > 0 && activeAnime) {
@@ -831,6 +956,8 @@ function App() {
       )
       return
     }
+    
+    await fetchPaymentHistory(user.id)
 
     setPaymentMessage(
       'Payment submitted successfully! Please wait for admin approval.'
@@ -1054,11 +1181,77 @@ function App() {
             <Crown size={16} />
             Subscription
           </button>
-        </div>
+                </div>
 
         <div className="nav-account">
           {user ? (
-            <div style={{ position: 'relative' }}>
+            <>
+    <div className="notification-wrapper">
+  <button
+    type="button"
+    className="notification-bell"
+    aria-label="Notifications"
+    onClick={() =>
+      setShowNotificationPanel((previous) => !previous)
+    }
+  >
+    <Bell size={22} />
+
+    {notifications.filter((item) => !item.is_read).length > 0 && (
+      <span className="notification-count">
+        {notifications.filter((item) => !item.is_read).length}
+      </span>
+    )}
+  </button>
+
+  {showNotificationPanel && (
+    <div className="notification-panel">
+      <div className="notification-panel-header">
+        <h3>Notifications</h3>
+        <button
+          type="button"
+          onClick={() => setShowNotificationPanel(false)}
+        >
+          ×
+        </button>
+      </div>
+
+      {notifications.length === 0 ? (
+        <p>No notifications yet.</p>
+      ) : (
+        <div className="notification-list">
+          {notifications.map((notification) => (
+            <div
+              key={notification.id}
+              className={`notification-item ${
+                notification.is_read ? 'read' : 'unread'
+              }`}
+            >
+              <strong>{notification.title}</strong>
+              <p>{notification.message}</p>
+              <small>
+                {new Date(notification.created_at).toLocaleString()}
+              </small>
+
+              {!notification.is_read && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    markNotificationAsRead(notification.id)
+                  }
+                >
+                  Mark as read
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )}
+</div>
+
+    <div style={{ position: 'relative' }}>
               <button
                 type="button"
                 aria-label="Open profile menu"
@@ -1183,6 +1376,7 @@ function App() {
                 </div>
               )}
             </div>
+            </>
           ) : (
             <button className="nav-button" onClick={openLogin}>
               <LogIn size={16} />
@@ -2093,6 +2287,16 @@ function App() {
       {/* SUBSCRIPTION PAGE */}
       {currentPage === '/subscription' && (
         <main className="plans-section page-view">
+          {showExpirationReminder && (
+  <div className="subscription-expiration-alert">
+    <h3>⚠️ Subscription Expiring Soon!</h3>
+    <p>
+      Your {subscription.plan.toUpperCase()} subscription will expire on{' '}
+      {new Date(subscription.expires_at).toLocaleDateString()}.
+    </p>
+    <p>Renew your subscription to continue enjoying all episodes!</p>
+  </div>
+)}
           <div className="plans-intro page-view-heading">
             <p className="eyebrow">LOXADA ANIME MEMBERSHIP</p>
             <h1>
@@ -2225,6 +2429,52 @@ function App() {
               )}
             </section>
           )}
+
+          {user && (
+  <section className="payment-history-section">
+    <h2>Payment History</h2>
+    <p>View your previous subscription payment requests.</p>
+
+    {paymentHistory.length === 0 ? (
+      <p>No payment history yet.</p>
+    ) : (
+      <div className="payment-history-list">
+        {paymentHistory.map((payment) => (
+          <div className="payment-history-card" key={payment.id}>
+            <h3>{payment.plan.toUpperCase()} Plan</h3>
+
+            <p>
+              Amount: ₱{Number(payment.amount).toLocaleString()}
+            </p>
+
+            <p>
+              Payment Method: {payment.payment_method}
+            </p>
+
+            <p>
+              Reference: {payment.reference_number}
+            </p>
+
+            <p>
+              Date: {payment.created_at
+                ? new Date(payment.created_at).toLocaleDateString()
+                : 'Not available'}
+            </p>
+
+            <p>
+              <p>
+  Status:{' '}
+  <span className={`payment-status ${payment.status.toLowerCase()}`}>
+    {payment.status.toUpperCase()}
+  </span>
+</p>
+            </p>
+          </div>
+        ))}
+      </div>
+    )}
+  </section>
+)}
 
           {!user && (
             <p className="payment-status">
