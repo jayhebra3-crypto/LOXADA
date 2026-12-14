@@ -624,31 +624,10 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
 
   
   // -------------------------
-  // ANALYTICS DATA
+  // ANALYTICS DATA — LIVE SUPABASE RECORDS
   // -------------------------
 
-  // These are fictional, industry-inspired demonstration figures.
-  // They are NOT actual Crunchyroll, Netflix, or LOXADA historical records.
-  const demoAnalytics = {
-    2023: {
-      users: [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 40],
-      payments: [2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8],
-      revenue: [598, 598, 897, 897, 1196, 1196, 1495, 1495, 1794, 1794, 2093, 2392]
-    },
-    2024: {
-      users: [35, 38, 42, 45, 48, 52, 56, 60, 64, 68, 74, 82],
-      payments: [7, 8, 8, 9, 10, 10, 11, 12, 13, 14, 15, 17],
-      revenue: [2093, 2392, 2392, 2691, 2990, 2990, 3289, 3588, 3887, 4186, 4485, 5083]
-    },
-    2025: {
-      users: [70, 76, 82, 88, 95, 102, 110, 118, 126, 135, 145, 158],
-      payments: [14, 15, 16, 18, 19, 20, 22, 24, 25, 27, 29, 32],
-      revenue: [4186, 4485, 4784, 5382, 5681, 5980, 6578, 7176, 7475, 8073, 8671, 9568]
-    }
-  }
-
   const selectedYearNumber = Number(analyticsYear)
-  const isDemoYear = selectedYearNumber >= 2023 && selectedYearNumber <= 2025
 
   const yearlyUsers = users.filter((user) => {
     if (!user.created_at) return false
@@ -670,19 +649,6 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
   )
 
   const analyticsMonths = Array.from({ length: 12 }, (_, index) => {
-    if (isDemoYear) {
-      const demo = demoAnalytics[selectedYearNumber]
-
-      return {
-        label: new Date(selectedYearNumber, index, 1).toLocaleString('en', {
-          month: 'short'
-        }),
-        users: demo.users[index],
-        payments: demo.payments[index],
-        revenue: demo.revenue[index]
-      }
-    }
-
     const monthUsers = yearlyUsers.filter(
       (user) => new Date(user.created_at).getMonth() === index
     )
@@ -704,17 +670,9 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     }
   })
 
-  const displayedYearlyUsers = isDemoYear
-    ? analyticsMonths.reduce((total, month) => total + month.users, 0)
-    : yearlyUsers.length
-
-  const displayedYearlyPayments = isDemoYear
-    ? analyticsMonths.reduce((total, month) => total + month.payments, 0)
-    : yearlyApprovedPayments.length
-
-  const displayedYearlyRevenue = isDemoYear
-    ? analyticsMonths.reduce((total, month) => total + month.revenue, 0)
-    : yearlyRevenue
+  const displayedYearlyUsers = yearlyUsers.length
+  const displayedYearlyPayments = yearlyApprovedPayments.length
+  const displayedYearlyRevenue = yearlyRevenue
 
   const maxMonthlyUsers = Math.max(
     1,
@@ -725,7 +683,6 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     1,
     ...analyticsMonths.map((month) => month.revenue)
   )
-
 
   const filteredAnime = animeList.filter((anime) =>
     anime.title?.toLowerCase().includes(animeSearch.toLowerCase())
@@ -1556,9 +1513,7 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
             <div className="admin-welcome">
               <h2>{analyticsYear} Annual Report</h2>
               <p>
-  {isDemoYear
-    ? 'DEMO DATA: Industry-inspired simulated figures for demonstration only. These are not actual historical LOXADA records.'
-    : 'LIVE DATA: Figures are calculated from records currently stored in your Supabase database.'}
+  LIVE DATA: Figures are calculated from records currently loaded from Supabase. Years without matching records show zero.
 </p>
             </div>
 
@@ -1566,17 +1521,13 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
               <div className="admin-stat-card">
                 <Users size={26} />
                 <p>New Registered Users</p>
-                <h2>{isDemoYear
-  ? displayedYearlyUsers.toLocaleString('en-PH')
-  : usersLoading ? '...' : userError ? '—' : displayedYearlyUsers}</h2>
+                <h2>{usersLoading ? '...' : userError ? '—' : displayedYearlyUsers}</h2>
               </div>
 
               <div className="admin-stat-card">
                 <CreditCard size={26} />
                 <p>Approved Payments</p>
-                <h2>{isDemoYear
-  ? displayedYearlyPayments.toLocaleString('en-PH')
-  : paymentsLoading ? '...' : displayedYearlyPayments}</h2>
+                <h2>{paymentsLoading ? '...' : displayedYearlyPayments}</h2>
               </div>
 
               <div className="admin-stat-card">
