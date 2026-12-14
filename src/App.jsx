@@ -137,7 +137,7 @@ function App() {
     const { error } = await supabase.auth.resetPasswordForEmail(
       user.email,
       {
-        redirectTo: `${window.location.origin}/reset-password`
+        redirectTo: 'https://loxada.vercel.app/reset-password'
       }
     )
 
@@ -716,7 +716,7 @@ const upgradePlan =
     const { error } = await supabase.auth.resetPasswordForEmail(
       email.trim(),
       {
-        redirectTo: `${window.location.origin}/reset-password`
+       redirectTo: 'https://loxada.vercel.app/reset-password'
       }
     )
 
