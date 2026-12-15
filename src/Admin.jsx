@@ -45,6 +45,8 @@ function Admin({ onBack, onLogout }) {
   const [showAnimeForm, setShowAnimeForm] = useState(false)
   const [editingAnime, setEditingAnime] = useState(null)
   const [animeTitle, setAnimeTitle] = useState('')
+  const [animeApiId, setAnimeApiId] = useState('')
+  const [animeAniListId, setAnimeAniListId] = useState('')
   const [animeSynopsis, setAnimeSynopsis] = useState('')
   const [animePoster, setAnimePoster] = useState('')
   const [animeBanner, setAnimeBanner] = useState('')
@@ -53,6 +55,11 @@ function Admin({ onBack, onLogout }) {
   const [animeFeatured, setAnimeFeatured] = useState(false)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  // AniList anime search
+const [aniSearch, setAniSearch] = useState('')
+const [aniResults, setAniResults] = useState([])
+const [aniLoading, setAniLoading] = useState(false)
+const [aniError, setAniError] = useState('')
 
   // Episode form and separate list filter
   const [selectedAnimeId, setSelectedAnimeId] = useState('')
@@ -263,6 +270,8 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
   function resetAnimeForm() {
     setEditingAnime(null)
     setAnimeTitle('')
+    setAnimeApiId('')
+    setAnimeAniListId('')
     setAnimeSynopsis('')
     setAnimePoster('')
     setAnimeBanner('')
@@ -273,18 +282,131 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     setShowAnimeForm(false)
   }
 
-  function startEditAnime(anime) {
-    setEditingAnime(anime)
-    setAnimeTitle(anime.title || '')
-    setAnimeSynopsis(anime.synopsis || '')
-    setAnimePoster(anime.poster_url || '')
-    setAnimeBanner(anime.banner_url || '')
-    setAnimeYear(anime.release_year || '')
-    setAnimeRating(anime.rating ?? '')
-    setAnimeFeatured(anime.featured || false)
-    setFormError('')
-    setShowAnimeForm(true)
+ 
+function startEditAnime(anime) {
+  setEditingAnime(anime)
+  setAnimeTitle(anime.title || '')
+  setAnimeApiId(anime.api_id ?? '')
+  setAnimeAniListId(anime.anilist_id ? String(anime.anilist_id) : '')
+  setAnimeSynopsis(anime.synopsis || '')
+  setAnimePoster(anime.poster_url || '')
+  setAnimeBanner(anime.banner_url || '')
+  setAnimeYear(anime.release_year || '')
+  setAnimeRating(anime.rating ?? '')
+  setAnimeFeatured(anime.featured || false)
+  setFormError('')
+  setShowAnimeForm(true)
+
+  window.scrollTo({
+    top: 0,
+    behavior: 'smooth'
+  })
+}
+
+
+  async function searchAniList() {
+  if (!aniSearch.trim()) {
+    setAniError('Please enter an anime title to search.')
+    return
   }
+
+  setAniLoading(true)
+  setAniError('')
+  setAniResults([])
+
+  const query = `
+    query ($search: String) {
+      Page(page: 1, perPage: 10) {
+        media(search: $search, type: ANIME) {
+          id
+          title {
+            romaji
+            english
+          }
+          description
+          coverImage {
+            extraLarge
+            large
+          }
+          bannerImage
+          startDate {
+            year
+          }
+          averageScore
+        }
+      }
+    }
+  `
+
+  try {
+    const response = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({
+        query,
+        variables: { search: aniSearch.trim() }
+      })
+    })
+
+    if (!response.ok) {
+      throw new Error('AniList search failed. Please try again.')
+    }
+
+    const result = await response.json()
+    const results = result.data?.Page?.media || []
+
+    setAniResults(results)
+
+    if (results.length === 0) {
+      setAniError('No anime found. Try another title.')
+    }
+  } catch (error) {
+    console.error('AniList search error:', error)
+    setAniError(error.message || 'Could not search AniList.')
+  } finally {
+    setAniLoading(false)
+  }
+}
+
+function selectAniListAnime(anime) {
+  setAnimeAniListId(String(anime.id))
+  setAnimeTitle(
+    anime.title?.english || anime.title?.romaji || ''
+  )
+
+  setAnimeSynopsis(
+    (anime.description || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+  )
+
+  setAnimePoster(
+    anime.coverImage?.extraLarge ||
+    anime.coverImage?.large ||
+    ''
+  )
+
+  setAnimeBanner(anime.bannerImage || '')
+  setAnimeYear(anime.startDate?.year?.toString() || '')
+
+  setAnimeRating(
+    anime.averageScore
+      ? (anime.averageScore / 10).toFixed(1)
+      : ''
+  )
+
+  setAniResults([])
+  setAniSearch('')
+  setAniError('')
+}
 
   async function handleSaveAnime(e) {
     e.preventDefault()
@@ -306,6 +428,8 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
 
     const animeData = {
       title: animeTitle.trim(),
+      api_id: animeApiId.trim() || null,
+      anilist_id: animeAniListId ? Number(animeAniListId) : null,
       slug: makeSlug(animeTitle),
       synopsis: animeSynopsis,
       poster_url: animePoster.trim() || null,
@@ -416,88 +540,98 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
     setEpisodeError('')
   }
 
-  async function handleSaveEpisode() {
-    setEpisodeError('')
+  
+async function handleSaveEpisode() {
+  setEpisodeError('')
 
-    if (!selectedAnimeId) {
-      setEpisodeError('Please select an anime.')
-      return
-    }
+  if (!selectedAnimeId) {
+    setEpisodeError('Please select an anime.')
+    return
+  }
 
-    if (!episodeNumber || !Number.isInteger(Number(episodeNumber)) || Number(episodeNumber) < 1) {
-      setEpisodeError('Please enter a valid whole episode number.')
-      return
-    }
+  if (!episodeNumber || !Number.isInteger(Number(episodeNumber)) || Number(episodeNumber) < 1) {
+    setEpisodeError('Please enter a valid whole episode number.')
+    return
+  }
 
-    if (!episodeTitle.trim()) {
-      setEpisodeError('Please enter an episode title.')
-      return
-    }
+  if (!episodeTitle.trim()) {
+    setEpisodeError('Please enter an episode title.')
+    return
+  }
 
-    if (!episodeVideoUrl.trim()) {
-      setEpisodeError('Please enter a video URL.')
-      return
-    }
+  const selectedAnime = animeList.find(
+    (anime) => String(anime.id) === String(selectedAnimeId)
+  )
 
+  if (!selectedAnime) {
+    setEpisodeError('Selected anime not found.')
+    return
+  }
+
+  const videoUrl = episodeVideoUrl.trim()
+
+  if (videoUrl) {
     try {
-      new URL(episodeVideoUrl.trim())
+      new URL(videoUrl)
     } catch {
       setEpisodeError('Please enter a valid video URL.')
       return
     }
-
-    setEpisodeSaving(true)
-
-    const episodeData = {
-      anime_id: selectedAnimeId,
-      episode_number: Number(episodeNumber),
-      title: episodeTitle.trim(),
-      video_url: episodeVideoUrl.trim()
-    }
-
-    const result = editingEpisode
-      ? await supabase
-          .from('episodes')
-          .update(episodeData)
-          .eq('id', editingEpisode.id)
-          .select()
-          .single()
-      : await supabase
-          .from('episodes')
-          .insert(episodeData)
-          .select()
-          .single()
-
-    if (result.error) {
-      console.error('Save episode error:', result.error)
-      setEpisodeError(result.error.message)
-      setEpisodeSaving(false)
-      return
-    }
-
-    if (editingEpisode) {
-      setEpisodeList((previous) =>
-        previous
-          .map((episode) =>
-            episode.id === editingEpisode.id ? result.data : episode
-          )
-          .sort((a, b) => a.episode_number - b.episode_number)
-      )
-    } else {
-      setEpisodeList((previous) =>
-        [...previous, result.data].sort(
-          (a, b) => a.episode_number - b.episode_number
-        )
-      )
-    }
-
-    const wasEditing = Boolean(editingEpisode)
-
-    resetEpisodeForm()
-    setEpisodeSaving(false)
-
-    alert(wasEditing ? 'Episode updated successfully!' : 'Episode added successfully!')
   }
+
+  setEpisodeSaving(true)
+
+  const episodeData = {
+    anime_id: selectedAnimeId,
+    episode_number: Number(episodeNumber),
+    title: episodeTitle.trim(),
+    video_url: videoUrl || null
+  }
+
+  const result = editingEpisode
+    ? await supabase
+        .from('episodes')
+        .update(episodeData)
+        .eq('id', editingEpisode.id)
+        .select()
+        .single()
+    : await supabase
+        .from('episodes')
+        .insert(episodeData)
+        .select()
+        .single()
+
+  if (result.error) {
+    console.error('Save episode error:', result.error)
+    setEpisodeError(result.error.message)
+    setEpisodeSaving(false)
+    return
+  }
+
+  if (editingEpisode) {
+    setEpisodeList((previous) =>
+      previous
+        .map((episode) =>
+          episode.id === editingEpisode.id ? result.data : episode
+        )
+        .sort((a, b) => a.episode_number - b.episode_number)
+    )
+  } else {
+    setEpisodeList((previous) =>
+      [...previous, result.data].sort(
+        (a, b) => a.episode_number - b.episode_number
+      )
+    )
+  }
+
+  const wasEditing = Boolean(editingEpisode)
+
+  resetEpisodeForm()
+  setEpisodeSaving(false)
+
+  alert(wasEditing ? 'Episode updated successfully!' : 'Episode added successfully!')
+}
+
 
   async function handleDeleteEpisode(episodeId) {
     const confirmed = window.confirm(
@@ -846,6 +980,7 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
             <header className="admin-header">
               <div>
                 <h1>Manage Anime</h1>
+               
                 <p>Add, edit, and delete anime in your library.</p>
               </div>
 
@@ -862,16 +997,145 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
             </header>
 
             {showAnimeForm && (
-              <form className="admin-anime-form" onSubmit={handleSaveAnime}>
+  
+    <form className="admin-anime-form" onSubmit={handleSaveAnime}>
                 <h2>{editingAnime ? 'Edit Anime' : 'Add New Anime'}</h2>
 
-                <label>Anime Title</label>
+{!editingAnime && (
+  <div style={{
+    padding: '16px',
+    marginBottom: '20px',
+    border: '1px solid #444',
+    borderRadius: '10px'
+  }}>
+    <h3 style={{ marginTop: 0 }}>Search Anime Automatically</h3>
+
+    <p>Search AniList to automatically fill in the anime details.</p>
+
+    <div style={{
+      display: 'flex',
+      gap: '10px',
+      flexWrap: 'wrap'
+    }}>
+      <input
+        value={aniSearch}
+        onChange={(e) => setAniSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            searchAniList()
+          }
+        }}
+        placeholder="Enter anime title..."
+        style={{ flex: '1', minWidth: '180px' }}
+      />
+
+      <button
+        type="button"
+        onClick={searchAniList}
+        disabled={aniLoading}
+      >
+        {aniLoading ? 'Searching...' : 'Search AniList'}
+      </button>
+    </div>
+
+    {aniError && (
+      <p className="admin-form-error">{aniError}</p>
+    )}
+
+    {aniResults.length > 0 && (
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
+        gap: '12px',
+        marginTop: '16px'
+      }}>
+        {aniResults.map((anime) => (
+          <button
+            key={anime.id}
+            type="button"
+            onClick={() => selectAniListAnime(anime)}
+            style={{
+              padding: '8px',
+              textAlign: 'left',
+              cursor: 'pointer',
+              borderRadius: '8px'
+            }}
+          >
+            <img
+              src={
+                anime.coverImage?.large ||
+                anime.coverImage?.extraLarge
+              }
+              alt={anime.title?.english || anime.title?.romaji}
+              style={{
+                width: '100%',
+                height: '160px',
+                objectFit: 'cover',
+                borderRadius: '6px'
+              }}
+            />
+
+            <strong style={{
+              display: 'block',
+              marginTop: '8px',
+              fontSize: '13px'
+            }}>
+              {anime.title?.english || anime.title?.romaji}
+            </strong>
+
+            <small>
+              {anime.startDate?.year || 'Year unknown'}
+            </small>
+            <small style={{
+  display: 'block',
+  marginTop: '5px',
+  color: '#a78bfa'
+}}>
+  AniList ID: {anime.id}
+</small>
+<button
+  type="button"
+  onClick={() => {
+    navigator.clipboard.writeText(String(anime.id))
+    alert(`AniList ID ${anime.id} copied!`)
+  }}
+>
+  Copy AniList ID
+</button>
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+)}
+
+<label>Anime Title</label>
                 <input
                   value={animeTitle}
                   onChange={(e) => setAnimeTitle(e.target.value)}
                   placeholder="Enter anime title"
                   required
                 />
+                <div className="form-group">
+  <label>PlayAPI Anime ID</label>
+  <input
+    type="text"
+    value={animeApiId}
+    onChange={(e) => setAnimeApiId(e.target.value)}
+    placeholder="e.g. 195604"
+  />
+  <div>
+  <label>AniList ID</label>
+  <input
+    type="text"
+    value={animeAniListId}
+    onChange={(e) => setAnimeAniListId(e.target.value)}
+    placeholder="AniList ID"
+  />
+</div>
+  <small>Get this ID from your PlayAPI embed link (?id=195604).</small>
+</div>
 
                 <label>Synopsis</label>
                 <textarea
@@ -965,8 +1229,9 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
                     Cancel
                   </button>
                 </div>
-              </form>
-            )}
+                  </form>
+  
+)}
 
             <div className="admin-episode-filter">
               <label>Search Anime</label>
@@ -1013,7 +1278,10 @@ const [reviewingPaymentId, setReviewingPaymentId] = useState(null)
                     <div className="admin-card-actions">
                       <button
                         type="button"
-                        onClick={() => startEditAnime(anime)}
+                        onClick={() => {
+  
+  startEditAnime(anime)
+}}
                       >
                         <Pencil size={16} />
                         Edit

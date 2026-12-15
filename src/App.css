@@ -1076,6 +1076,7 @@ select:focus-visible {
 }
 
 .admin-anime-form {
+  display: block !important;
   max-width: 700px;
   margin: 25px 0;
   padding: 25px;
