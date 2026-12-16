@@ -844,7 +844,6 @@ async function handleSaveEpisode() {
   const navigation = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'anime', label: 'Manage Anime', icon: Film },
-    { id: 'episodes', label: 'Manage Episodes', icon: ListVideo },
     { id: 'users', label: 'Users & Subscriptions', icon: Users },
     { id: 'payments', label: 'Payment Requests', icon: CreditCard },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -952,14 +951,6 @@ async function handleSaveEpisode() {
                 <p>Add, edit, and manage your anime library.</p>
                 <button type="button" onClick={() => setActiveSection('anime')}>
                   Manage Anime
-                </button>
-              </div>
-
-              <div>
-                <h3>Episode Management</h3>
-                <p>Add, edit, and manage your episodes.</p>
-                <button type="button" onClick={() => setActiveSection('episodes')}>
-                  Manage Episodes
                 </button>
               </div>
 
@@ -1302,158 +1293,6 @@ async function handleSaveEpisode() {
           </section>
         )}
 
-        {/* EPISODE MANAGEMENT */}
-        {activeSection === 'episodes' && (
-          <section>
-            <header className="admin-header">
-              <div>
-                <h1>Manage Episodes</h1>
-                <p>Add, edit, and delete episodes.</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={fetchEpisodes}
-                disabled={episodeLoading}
-              >
-                <RefreshCw size={17} />
-                {episodeLoading ? 'Loading...' : 'Refresh Episodes'}
-              </button>
-            </header>
-
-            <div className="admin-anime-form">
-              <h2>{editingEpisode ? 'Edit Episode' : 'Add New Episode'}</h2>
-
-              <label>Select Anime</label>
-              <select
-                value={selectedAnimeId}
-                onChange={(e) => setSelectedAnimeId(e.target.value)}
-              >
-                <option value="">Choose an anime</option>
-                {animeList.map((anime) => (
-                  <option key={anime.id} value={anime.id}>
-                    {anime.title}
-                  </option>
-                ))}
-              </select>
-
-              <label>Episode Number</label>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={episodeNumber}
-                onChange={(e) => setEpisodeNumber(e.target.value)}
-                placeholder="1"
-              />
-
-              <label>Episode Title</label>
-              <input
-                value={episodeTitle}
-                onChange={(e) => setEpisodeTitle(e.target.value)}
-                placeholder="Enter episode title"
-              />
-
-              <label>Video URL</label>
-              <input
-                type="url"
-                value={episodeVideoUrl}
-                onChange={(e) => setEpisodeVideoUrl(e.target.value)}
-                placeholder="https://example.com/video.mp4"
-              />
-
-              {episodeError && (
-                <p className="admin-form-error">{episodeError}</p>
-              )}
-
-              <div className="admin-form-actions">
-                <button
-                  type="button"
-                  onClick={handleSaveEpisode}
-                  disabled={episodeSaving}
-                >
-                  {episodeSaving
-                    ? 'Saving...'
-                    : editingEpisode
-                      ? 'Update Episode'
-                      : 'Save Episode'}
-                </button>
-
-                {editingEpisode && (
-                  <button type="button" onClick={resetEpisodeForm}>
-                    Cancel Edit
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="admin-episode-filter">
-              <label>Filter Episodes by Anime</label>
-              <select
-                value={episodeFilterAnimeId}
-                onChange={(e) => setEpisodeFilterAnimeId(e.target.value)}
-              >
-                <option value="">All anime</option>
-                {animeList.map((anime) => (
-                  <option key={anime.id} value={anime.id}>
-                    {anime.title}
-                  </option>
-                ))}
-              </select>
-
-              <label>Search Episodes</label>
-              <input
-                value={episodeSearch}
-                onChange={(e) => setEpisodeSearch(e.target.value)}
-                placeholder="Search episode or anime title..."
-              />
-            </div>
-
-            {episodeLoading ? (
-              <p>Loading episodes...</p>
-            ) : episodeError && !episodeList.length ? (
-              <p className="admin-form-error">{episodeError}</p>
-            ) : (
-              <div className="admin-episode-list">
-                {filteredEpisodes.map((episode) => (
-                  <div key={episode.id} className="admin-episode-row">
-                    <div>
-                      <h3>Episode {episode.episode_number}</h3>
-                      <p>{episode.title}</p>
-                      <small>
-                        {animeList.find(
-                          (anime) => anime.id === episode.anime_id
-                        )?.title || 'Unknown Anime'}
-                      </small>
-                    </div>
-
-                    <div className="admin-card-actions">
-                      <button
-                        type="button"
-                        onClick={() => startEditEpisode(episode)}
-                      >
-                        <Pencil size={16} />
-                        Edit
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteEpisode(episode.id)}
-                      >
-                        <Trash2 size={16} />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                {filteredEpisodes.length === 0 && (
-                  <p>No episodes found for this selection.</p>
-                )}
-              </div>
-            )}
-          </section>
-        )}
 
         {/* USERS AND SUBSCRIPTIONS */}
         {activeSection === 'users' && (
